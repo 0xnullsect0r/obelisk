@@ -1,0 +1,11 @@
+Obelisk is the app for your own Obelisk media server: one native app over the films, shows and music you host yourself.
+
+• Pair once with your server's address and a short code or QR from its Settings. No account with us, no cloud: the app talks only to your own server.
+• Browse films, series and your music library with artwork; search everything.
+• Play video in the best format your phone handles: direct play when possible, a server transcode when not. Subtitles and audio tracks.
+• Music with a queue, gapless-friendly playback in the background, and lock-screen and notification controls.
+• Android Auto: your albums, artists, playlists and downloads in the car.
+• Download albums, episodes and films for offline use, as the original file or a smaller copy made by your server. Wi-Fi-only option and a storage cap. Positions sync back when you're online again.
+• Manage the server from your phone: find and add films, shows and albums, follow downloads, and rip CDs and DVDs from the server's disc drive.
+
+Obelisk needs an Obelisk server, which you run yourself (Docker; see obelisk.aricummings.com). The app has no ads, no analytics and no account. Nothing you watch or listen to leaves your own server.
