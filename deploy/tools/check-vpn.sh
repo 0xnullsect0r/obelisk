@@ -10,7 +10,7 @@ for i in $(seq 1 24); do docker compose -f compose.yaml -f compose.vpn.yaml exec
 sleep 35   # the worker applies the forwarded port every 30 s
 echo "qbit egress: $(egress)"
 echo "gluetun pf: $(docker compose exec -T gluetun wget -qO- --header "X-API-Key: $(grep ^GLUETUN_API_KEY= .env | cut -d= -f2)" http://127.0.0.1:8000/v1/portforward </dev/null)"
-docker compose exec -T obelisk-web node -e "
+docker compose exec -T obelisk-worker node -e "
 const b=process.env;fetch('http://qbittorrent:8080/api/v2/auth/login',{method:'POST',headers:{referer:'http://qbittorrent:8080','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:b.QBIT_USER,password:b.QBIT_PASSWORD})}).then(r=>fetch('http://qbittorrent:8080/api/v2/app/preferences',{headers:{cookie:r.headers.get('set-cookie').split(';')[0]}})).then(r=>r.json()).then(p=>console.log('qbit listen_port', p.listen_port))" </dev/null
 echo "worker vpn state:"; w /downloads GET | grep -o '"vpn":{[^}]*}'
 echo "== kill switch: stop gluetun"; V="docker compose --env-file .env -f compose.yaml -f compose.vpn.yaml"; $V stop gluetun >/dev/null 2>&1; echo "gluetun: $($V ps -a --format "{{.State}}" gluetun)"; echo "qbit egress: $($V exec -T qbittorrent curl -s -4 -m 10 https://ifconfig.me </dev/null || echo NO EGRESS)"; $V up -d >/dev/null 2>&1
