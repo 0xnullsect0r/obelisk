@@ -32,6 +32,7 @@ services:
     # password hash, slskd.yml, ARM config, recyclarr.yml). Idempotent.
     image: ${OBELISK_WORKER_IMAGE:-ghcr.io/0xnullsect0r/obelisk-worker:latest}
     command: ["preseed"]
+    user: "0:0"                  # chowns the files it writes back to 1500
     restart: "no"
     env_file: .env
     environment: {OBELISK_APPDATA: /appdata}

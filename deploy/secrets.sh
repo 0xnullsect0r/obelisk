@@ -25,15 +25,16 @@ exists() { "$PASS" item view --vault-name "$VAULT" --item-title "$1" >/dev/null 
 create_item() {
   local title="$1" note="$2"; shift 2
   if exists "$title"; then echo "  = $title (exists, kept)"; return 0; fi
-  local fields="[]" kv k v t
-  for kv in "$@"; do
-    k="${kv%%=*}"; v="${kv#*=}"
-    case "$k" in *password*|*key*|*secret*|*token*|*hashes*|*codes*) t=hidden;; *) t=text;; esac
-    fields="$(jq -c --arg k "$k" --arg v "$v" --arg t "$t" '. + [{field_name:$k, field_type:$t, value:$v}]' <<<"$fields")"
-  done
-  jq -n --arg title "$title" --arg note "$note" --argjson f "$fields" \
-    '{title:$title, note:$note, sections:[{section_name:"Obelisk", fields:$f}]}' \
-    | "$PASS" item create custom --vault-name "$VAULT" --from-template - >/dev/null
+  python3 -c '
+import json, re, sys
+title, note, *kvs = sys.argv[1:]
+fields = []
+for kv in kvs:
+    k, v = kv.split("=", 1)
+    hidden = re.search(r"password|key|secret|token|hashes|codes", k)
+    fields.append({"field_name": k, "field_type": "hidden" if hidden else "text", "value": v})
+print(json.dumps({"title": title, "note": note, "sections": [{"section_name": "Obelisk", "fields": fields}]}))
+' "$title" "$note" "$@" | "$PASS" item create custom --vault-name "$VAULT" --from-template - >/dev/null
   echo "  + $title"
 }
 

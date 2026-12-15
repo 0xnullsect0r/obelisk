@@ -1,0 +1,16 @@
+{
+  "name": "@obelisk/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts run",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@obelisk/backends": "workspace:*",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {"typescript": "~6.0.3", "@types/node": "^24"}
+}
