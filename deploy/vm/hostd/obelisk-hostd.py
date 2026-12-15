@@ -78,7 +78,13 @@ def status():
         snap = json.load(open("/var/snapraid/obelisk-status.json"))
     except (OSError, ValueError):
         snap = {}
-    return {"containers": containers, "vpn": vpn_on(), "disks": disks, "snapraid": snap}
+    backups = {}
+    for k in ("nightly", "weekly", "restore-test"):
+        try:
+            backups[k] = json.load(open(f"/var/lib/obelisk-backup/{k}.json"))
+        except (OSError, ValueError):
+            pass
+    return {"containers": containers, "vpn": vpn_on(), "disks": disks, "snapraid": snap, "backups": backups}
 
 
 def smart():

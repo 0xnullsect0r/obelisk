@@ -1,0 +1,9 @@
+[Unit]
+Description=Obelisk nightly backup (restic)
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/opt/obelisk/bin/obelisk-backup nightly

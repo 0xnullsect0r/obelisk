@@ -150,3 +150,11 @@ systemctl daemon-reload
 systemctl enable obelisk-hostd >/dev/null
 systemctl restart obelisk-hostd
 log "hostd: $(systemctl is-active obelisk-hostd)"
+
+# --- backups (restic over sftp to the Proxmox host's sda; key /root/.ssh/obelisk-backup) ----------
+apt-get install -y -qq restic sqlite3 >/dev/null
+install -m 0755 "$(dirname "$0")"/obelisk-backup /opt/obelisk/bin/obelisk-backup
+install -m 0644 "$(dirname "$0")"/systemd/obelisk-backup-*.{service,timer} /etc/systemd/system/
+[ -f /root/.ssh/obelisk-backup ] || ssh-keygen -q -t ed25519 -N "" -C obelisk-backup@$(hostname) -f /root/.ssh/obelisk-backup
+systemctl daemon-reload
+systemctl enable --now obelisk-backup-nightly.timer obelisk-backup-weekly.timer >/dev/null

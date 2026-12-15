@@ -71,6 +71,7 @@ case "${1:-}" in
     create_item arm "Automatic Ripping Machine UI (internal only)" "username=admin" "password=$(rand 32 32)"
     create_item gluetun "gluetun control server API key (internal only)" "api_key=$(rand 32 40)"
     create_item recyclarr "Recyclarr server API key (internal only)" "api_key=$(rand 32 40)"
+    create_item restic "restic repository password for Obelisk backups (appdata + irreplaceable music). Losing it loses the backups." "password=$(rand 48 48)" "repository=sftp:root@192.168.0.200:/mnt/pve/sda/obelisk-restic"
     ;;
   setup-token)
     set_field obelisk setup_token "$(rand 32 32)"; set_field obelisk setup_token_issued "$(date +%s)"

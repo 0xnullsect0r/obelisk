@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# obelisk-backup nightly|weekly|restore-test — run on the VM as root (systemd timers, or the worker via hostd).
+#   nightly: consistent SQLite copies (.backup) of every app DB, then restic of /opt/obelisk/appdata
+#            (live DBs excluded; their copies are in _dumps). Retention 14 daily / 8 weekly / 6 monthly.
+#   weekly:  restic of the irreplaceable media (/data/media/music: CD rips, purchases, own library) + check.
+#   restore-test: restore the latest Jellyfin DB copy to a temp dir and prove it opens and has the library.
+# Repository + password come from /opt/obelisk/.env (RESTIC_*), sftp with /root/.ssh/obelisk-backup.
+set -euo pipefail
+cd /opt/obelisk
+set -a; . ./.env; set +a
+export RESTIC_CACHE_DIR=/var/cache/restic
+SSH_CMD="ssh -i /root/.ssh/obelisk-backup -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+R() { restic -o sftp.command="$SSH_CMD $(echo "$RESTIC_REPOSITORY" | sed -E 's|^sftp:([^:]+):.*|\1|') -s sftp" "$@"; }
+STATE=/var/lib/obelisk-backup; mkdir -p "$STATE"
+status() { printf '{"kind":"%s","result":"%s","detail":"%s","at":"%s"}\n' "$1" "$2" "$3" "$(date -Is)" > "$STATE/$1.json"; }
+trap 'status "${1:-?}" error "failed at line $LINENO"' ERR
+
+R cat config >/dev/null 2>&1 || R init >/dev/null
+
+case "${1:-}" in
+  nightly)
+    dumps=appdata/_dumps; rm -rf "$dumps"; mkdir -p "$dumps"
+    while IFS= read -r db; do
+      out="$dumps/$(echo "${db#appdata/}" | tr / _)"
+      sqlite3 "$db" ".backup '$out'" 2>/dev/null || cp -a "$db" "$out"
+    done < <(find appdata -path appdata/_dumps -prune -o -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.blb' \) -size +0 -print)
+    chown -R 1500:1500 "$dumps"
+    R backup --tag nightly --one-file-system \
+      --exclude 'appdata/**/*.db' --exclude 'appdata/**/*.db-wal' --exclude 'appdata/**/*.db-shm' --exclude 'appdata/**/*.sqlite' \
+      --exclude 'appdata/jellyfin/data/transcodes' --exclude 'appdata/**/logs' --exclude 'appdata/**/MediaCover' \
+      appdata >/dev/null
+    R forget --tag nightly --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune >/dev/null
+    status nightly ok "$(R snapshots --tag nightly --latest 1 --compact | grep -E '^[0-9a-f]{8}' | tail -1)"
+    ;;
+  weekly)
+    R backup --tag music /data/media/music >/dev/null
+    R forget --tag music --keep-weekly 8 --keep-monthly 12 --prune >/dev/null
+    R check --read-data-subset=5% >/dev/null
+    status weekly ok "$(R snapshots --tag music --latest 1 --compact | grep -E '^[0-9a-f]{8}' | tail -1)"
+    ;;
+  restore-test)
+    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    R restore latest --tag nightly --target "$t" --include '/appdata/_dumps/jellyfin_data_library.db' >/dev/null
+    f="$t/appdata/_dumps/jellyfin_data_library.db"
+    ok=$(sqlite3 "$f" 'PRAGMA integrity_check;'); n=$(sqlite3 "$f" "select count(*) from BaseItems where Type like '%Movie' or Type like '%Episode' or Type like '%Audio';")
+    live=$(sqlite3 "file:appdata/jellyfin/data/library.db?mode=ro" "select count(*) from BaseItems where Type like '%Movie' or Type like '%Episode' or Type like '%Audio';")
+    echo "restored Jellyfin library.db: integrity=$ok media items=$n (live $live)"
+    [ "$ok" = ok ] && [ "$n" -gt 0 ] && status restore-test ok "integrity ok, $n items (live $live)"
+    ;;
+  *) echo "usage: obelisk-backup nightly|weekly|restore-test" >&2; exit 2 ;;
+esac
