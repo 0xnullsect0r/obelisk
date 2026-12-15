@@ -1,0 +1,37 @@
+// Tailnet policy. Everything between your own (untagged) devices stays open as before.
+// Obelisk VM (tag:obelisk): only NPM on `proxy` may reach its web port; your devices may SSH to it;
+// it cannot open connections to anything else on the tailnet.
+{
+	"tagOwners": {
+		"tag:obelisk": ["autogroup:admin"],
+	},
+
+	"hosts": {
+		"npm-proxy": "100.82.162.109",
+	},
+
+	"grants": [
+		// Your own devices: unrestricted, as before.
+		{"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"]},
+
+		// Obelisk: the public gateway port only from the reverse proxy.
+		{"src": ["npm-proxy"], "dst": ["tag:obelisk"], "ip": ["tcp:8443"]},
+
+		// Obelisk: SSH (and ping) from your devices.
+		{"src": ["autogroup:member"], "dst": ["tag:obelisk"], "ip": ["tcp:22", "icmp:*"]},
+	],
+
+	"ssh": [
+		{
+			"action": "check",
+			"src":    ["autogroup:member"],
+			"dst":    ["autogroup:self"],
+			"users":  ["autogroup:nonroot", "root"],
+		},
+	],
+
+	"tests": [
+		{"src": "npm-proxy", "accept": ["tag:obelisk:8443"], "deny": ["tag:obelisk:8096"]},
+		{"src": "0xnullsect0r@github", "accept": ["tag:obelisk:22"], "deny": ["tag:obelisk:8443"]},
+	],
+}
