@@ -10,13 +10,12 @@
 /*
  * Obelisk's accent pair (magenta, PLAN §12). Defined here only until packages/brand/tokens.css
  * carries --accent-obelisk / --accent-obelisk-bright upstream (milestone M8); then delete this block
- * and re-run scripts/sync-brand.sh.
+ * and re-run scripts/sync-brand.sh. These two lines are the only ones the brand style guard
+ * (vendor/brand/scripts/check-style.mjs) flags, on purpose, until then.
  */
-:root {
-  --accent-obelisk: #d9469a; /* brand-allow: pending upstream tokens.css (M8) */
-  --accent-obelisk-bright: #f07ab8; /* brand-allow: pending upstream tokens.css (M8) */
-}
 [data-project="obelisk"] {
+  --accent-obelisk: #d9469a;
+  --accent-obelisk-bright: #f07ab8;
   --accent: var(--accent-obelisk);
   --accent-bright: var(--accent-obelisk-bright);
 }
@@ -35,18 +34,6 @@ dialog { background: var(--ink); color: var(--bone); border: var(--border) solid
 
 /* App header: the name, then the sections; on a phone the sections become a bottom bar. */
 .app-nav { display: flex; gap: var(--space-4); overflow-x: auto; }
-@media (max-width: 767px) {
-  .app-nav {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; justify-content: space-around; gap: 0;
-    background: var(--ink); border-top: var(--border) solid var(--edge); padding-bottom: env(safe-area-inset-bottom);
-  }
-  .app-nav .nav-link { padding-inline: var(--space-2); font-size: 0.6875rem; }
-  .app-main { padding-bottom: calc(var(--target) + 96px + env(safe-area-inset-bottom)); }
-  .music-bar { bottom: calc(var(--target) + env(safe-area-inset-bottom)); }
-}
-@media (min-width: 768px) {
-  .app-main { padding-bottom: 112px; }
-}
 
 /* Poster grid and rows */
 .poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-3); }
@@ -71,7 +58,7 @@ dialog { background: var(--ink); color: var(--bone); border: var(--border) solid
 /* Lists of rows (tracks, downloads, devices) */
 .list { border-top: var(--border) solid var(--line); }
 .list > li, .list > div { border-bottom: var(--border) solid var(--line); }
-.row-btn { display: flex; width: 100%; align-items: center; gap: var(--space-3); min-height: var(--target); padding: var(--space-2) 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; }
+.row-btn { display: flex; width: 100%; align-items: center; gap: var(--space-3); min-height: var(--target); padding: var(--space-2) 0; background: none; border: 0; color: inherit; text-align: left; font-family: inherit; font-size: inherit; }
 .row-btn:hover { background: var(--ink-3); }
 
 .chip-ok { border-color: var(--ok); color: var(--ok); }
@@ -113,3 +100,17 @@ dialog { background: var(--ink); color: var(--bone); border: var(--border) solid
 .dtable th:last-child, .dtable td:last-child { padding-right: 0; }
 .dtable .num { text-align: right; }
 .rownum { font-family: var(--mono); font-size: var(--text-label); color: var(--label); font-variant-numeric: tabular-nums; }
+
+/* Phone: the sections move to a bottom bar, the music bar sits above it. Last, so it wins. */
+@media (max-width: 767px) {
+  .app-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; justify-content: space-around; gap: 0;
+    background: var(--ink); border-top: var(--border) solid var(--edge); padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app-nav .nav-link { padding-inline: 6px; font-size: 0.625rem; letter-spacing: 0.04em; }
+  .app-main { padding-bottom: calc(var(--target) + 96px + env(safe-area-inset-bottom)); }
+  .music-bar { bottom: calc(var(--target) + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 768px) {
+  .app-main { padding-bottom: 112px; }
+}
