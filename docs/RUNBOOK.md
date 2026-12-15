@@ -71,6 +71,7 @@ lost phone in the same list; its token stops working on the next request.
 - Restore drill: `ssh obelisk 'sudo bash -s' < deploy/tools/jellyfin-restore-drill.sh`.
 - Restore one app: stop it, `restic restore latest --tag nightly --include /appdata/<app> --target /`,
   replace its DB with `appdata/_dumps/<app>_….bak`, start it.
+- Off-box: the R420 copies the encrypted restic repository to the aetheris VM daily at 06:00 (`journalctl -t obelisk-offbox` on the host; stops at 100 GB).
 - Downloaded media is protected by SnapRAID only.
 
 ## Rollback

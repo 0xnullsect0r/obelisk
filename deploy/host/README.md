@@ -25,3 +25,9 @@ is restricted to `sftp-server` in `/root/.ssh/authorized_keys`.
 
 Rollback: `qm stop 120 && qm destroy 120`, remove the job (`pvesh delete /cluster/backup/obelisk-weekly`)
 and the restic key line.
+
+Off-box copy: `/usr/local/sbin/obelisk-offbox` + `obelisk-offbox.timer` (daily 06:00) on the host rsyncs the
+encrypted restic repository to the aetheris VM (`~/backups/obelisk-restic`; key restricted to `rrsync` in
+that folder). It refuses to copy past 100 GB (logged as `obelisk-offbox`), because the music set will
+outgrow that VM; move it to a bigger target before then. Rollback: disable the timer, remove the
+`obelisk-offbox@proxmox` line on aetheris.
