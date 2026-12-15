@@ -2,7 +2,7 @@
 // differs, returning {changed}. A second run on a provisioned stack must report changed=false everywhere.
 import fs from "node:fs";
 import path from "node:path";
-import { arr, bazarr, call, jellyfin, jellyfinLogin, jf, qbit, openDb, type ArrName } from "@obelisk/backends";
+import { arr, bazarr, call, hostd, jellyfin, jellyfinLogin, jf, qbit, openDb, type ArrName } from "@obelisk/backends";
 import { APPDATA, env, hookToken, log, readOr, retry, writeIfChanged } from "./util.ts";
 
 export interface StepResult { step: string; status: "ok" | "error" | "skipped"; changed: boolean; detail?: string }
@@ -12,6 +12,8 @@ const WORKER_HOOK = (name: string) => `http://obelisk-worker:8090/hooks/${name}/
 
 // --- Jellyfin ----------------------------------------------------------------------------------------
 async function jellyfinWizard() {
+  // /System/Info/Public answers while Jellyfin is still starting (everything else 503s): wait for /health.
+  await retry(async () => { if ((await call<string>(jellyfin(), "GET", "/health")) !== "Healthy") throw new Error("starting"); }, "jellyfin healthy");
   const info = await retry(() => call<{ StartupWizardCompleted: boolean }>(jellyfin(), "GET", "/System/Info/Public"), "jellyfin up");
   if (info.StartupWizardCompleted) return { changed: false };
   const ep = jellyfin();
@@ -208,6 +210,15 @@ async function bazarrSettings() {
   return { changed: true };
 }
 
+// --- Recyclarr (TRaSH profiles). Runs daily; "changed" is not tracked (recyclarr is itself idempotent).
+let lastRecyclarr = 0;
+async function recyclarrSync() {
+  if (Date.now() - lastRecyclarr < 20 * 3600_000) return "skip" as const;
+  const r = await hostd<{ ok: boolean; log: string }>("POST", "/recyclarr/sync", {}, 900_000);
+  lastRecyclarr = Date.now();
+  return { changed: false, detail: r.log.split("\n").filter((l) => /Created|Updated|Deleted|ERR|WRN/i.test(l)).slice(-3).join(" | ").slice(0, 300) || undefined };
+}
+
 // --- ARM: config keys + notify URL ------------------------------------------------------------------------
 const ARM_KEYS: Record<string, string> = {
   RAW_PATH: '"/home/arm/raw/"', TRANSCODE_PATH: '"/home/arm/raw/transcode/"', COMPLETED_PATH: '"/home/arm/media/completed/"',
@@ -254,6 +265,7 @@ export function allSteps(): Record<string, Step> {
     "prowlarr.apps": prowlarrApps,
     "prowlarr.qbittorrent": prowlarrQbit,
     "bazarr.settings": bazarrSettings,
+    "recyclarr.sync": recyclarrSync,
     "arm.config": armConfig,
   };
 }
@@ -268,7 +280,14 @@ export function provision(only?: string[]): Promise<StepResult[]> {
       if (only && !only.some((o) => step.startsWith(o))) continue;
       let r: StepResult;
       try {
-        const out = await fn();
+        let out: Awaited<ReturnType<Step>> | undefined;
+        for (let attempt = 0; ; attempt++) {
+          try { out = await fn(); break; } catch (e) {
+            const st = (e as { status?: number }).status;
+            if (attempt >= 5 || !(st === 0 || st === 502 || st === 503)) throw e;
+            await new Promise((r) => setTimeout(r, 15000));
+          }
+        }
         r = out === "skip" ? { step, status: "skipped", changed: false } : { step, status: "ok", changed: out.changed, detail: out.detail };
       } catch (e) {
         r = { step, status: "error", changed: false, detail: (e as Error).message.slice(0, 300) };

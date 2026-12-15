@@ -74,9 +74,10 @@ let qbitCookie: string | null = null;
 async function qbitLogin(): Promise<string> {
   const c = backends.qbit();
   const res = await call<Response>({ service: "qbittorrent", baseUrl: c.url, headers: { referer: c.url } }, "POST", "/api/v2/auth/login", { form: { username: c.user, password: c.password }, raw: true });
-  const sid = /SID=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
-  if (!sid) throw new BackendError("qbittorrent", 401, "login refused");
-  return (qbitCookie = `SID=${sid}`);
+  // qBittorrent ≥5.2 names the cookie QBT_SID_<port>; older releases use SID.
+  const m = /((?:QBT_)?SID(?:_\d+)?)=([^;]+)/.exec(res.headers.get("set-cookie") ?? "");
+  if (!m) throw new BackendError("qbittorrent", 401, "login refused");
+  return (qbitCookie = `${m[1]}=${m[2]}`);
 }
 export async function qbit<T = unknown>(method: string, path: string, opts: Parameters<typeof call>[3] = {}): Promise<T> {
   const c = backends.qbit();

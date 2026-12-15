@@ -154,18 +154,20 @@ services:
       init: {condition: service_completed_successfully}
 
   recyclarr:
-    <<: *common
+    # Not a daemon: the worker runs `recyclarr sync` daily (and after provisioning) via the host agent.
     image: ghcr.io/recyclarr/recyclarr:9.1.0
+    profiles: [tools]
+    restart: "no"
+    networks: [backend]
     user: "1500:1500"
+    entrypoint: ["recyclarr"]
+    command: ["sync"]
     environment:
       TZ: ${TZ:-Etc/UTC}
-      CRON_SCHEDULE: "@daily"
       SONARR_API_KEY: ${SONARR_API_KEY}
       RADARR_API_KEY: ${RADARR_API_KEY}
     volumes:
       - ${APPDATA:-/opt/obelisk/appdata}/recyclarr:/config
-    depends_on:
-      init: {condition: service_completed_successfully}
 
   # --- Download clients (VPN routing via compose.vpn.yaml) ---------------------------------------
   qbittorrent:

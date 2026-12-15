@@ -11,6 +11,7 @@ Every argument is validated against an allowlist; nothing is passed to a shell.
   POST /arm/rip           {"drive": "drive0"}  start an ARM job for that drive
   POST /eject             {"drive": "drive0"}
   POST /beets/import      {"path": "/data/import/..."}  beet import (quiet, MusicBrainz) on a path
+  POST /recyclarr/sync    TRaSH quality profiles/formats into Sonarr + Radarr
   POST /jellyfin/restart  restart jellyfin (after config changes)
   POST /backup            {"kind": "nightly"|"weekly"}  run the backup script
 """
@@ -183,6 +184,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(*eject(str(b.get("drive"))))
             if self.path == "/beets/import" and isinstance(b.get("path"), str):
                 return self._send(*beets_import(b["path"], b.get("inPlace") is True))
+            if self.path == "/recyclarr/sync":
+                c, o = run(compose("run", "--rm", "--no-deps", "recyclarr"), 900)
+                return self._send(200 if c == 0 else 500, {"ok": c == 0, "log": o})
             if self.path == "/jellyfin/restart":
                 c, o = run(compose("restart", "jellyfin"), 300)
                 return self._send(200 if c == 0 else 500, {"ok": c == 0})

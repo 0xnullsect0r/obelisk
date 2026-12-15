@@ -41,7 +41,7 @@ export async function call<T = unknown>(
     throw new BackendError(ep.service, 0, (e as Error).name === "TimeoutError" ? "timeout" : "unreachable");
   }
   if (!res.ok) {
-    const text = (await res.text().catch(() => "")).slice(0, 300);
+    const text = (await res.text().catch(() => "")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
     throw new BackendError(ep.service, res.status, text || res.statusText);
   }
   if (opts.raw) return res as unknown as T;

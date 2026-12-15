@@ -62,9 +62,20 @@ export function qbitHashMatches(stored: string, password: string): boolean {
 function qbittorrent(): boolean {
   const file = path.join(APPDATA, "qbittorrent/qBittorrent/qBittorrent.conf");
   const cur = readOr(file);
-  const storedHash = /WebUI\\Password_PBKDF2=(.*)/.exec(cur)?.[1] ?? "";
+  // qBittorrent ≥5.2 migrates WebUI\* keys from [Preferences] into their own [WebUI] section.
+  const modern = /^\[WebUI\]/m.test(cur);
+  const storedHash = (modern ? /^Password_PBKDF2=(.*)$/m : /WebUI\\Password_PBKDF2=(.*)/).exec(cur)?.[1] ?? "";
   const pw = env("QBIT_PASSWORD");
-  const next = patchIni(cur, {
+  const webui: Record<string, string> = {
+    Username: env("QBIT_USER", "obelisk"),
+    Password_PBKDF2: storedHash && qbitHashMatches(storedHash, pw) ? storedHash : qbitPasswordHash(pw),
+    LocalHostAuth: "false",          // gluetun's port-forward hook posts from 127.0.0.1
+    HostHeaderValidation: "false",
+    Port: "8080",
+    UseUPnP: "false",
+  };
+  const webuiPatch: Record<string, Record<string, string>> = modern ? { WebUI: webui } : { Preferences: Object.fromEntries(Object.entries(webui).map(([k, v]) => [`WebUI\\${k}`, v])) };
+  const next = patchIni(patchIni(cur, webuiPatch), {
     LegalNotice: { Accepted: "true" },
     BitTorrent: {
       "Session\\DefaultSavePath": "/data/torrents",
@@ -84,15 +95,7 @@ function qbittorrent(): boolean {
       "Session\\MaxActiveUploads": "10",
       "Session\\AnonymousModeEnabled": "true",
     },
-    Preferences: {
-      "WebUI\\Username": env("QBIT_USER", "obelisk"),
-      "WebUI\\Password_PBKDF2": storedHash && qbitHashMatches(storedHash, pw) ? storedHash : qbitPasswordHash(pw),
-      "WebUI\\LocalHostAuth": "false",          // gluetun's port-forward hook posts from 127.0.0.1
-      "WebUI\\HostHeaderValidation": "false",
-      "WebUI\\Port": "8080",
-      "WebUI\\UseUPnP": "false",
-      "General\\Locale": "en",
-    },
+    Preferences: { "General\\Locale": "en" },
   });
   return writeIfChanged(file, next, 0o600);
 }
