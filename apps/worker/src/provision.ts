@@ -192,6 +192,31 @@ async function prowlarrQbit() {
   }, { priority: 1 }) };
 }
 
+// --- Lidarr + Tubifarry: Soulseek (slskd) as indexer and download client ---------------------------------
+async function lidarrTubifarry() {
+  const plugins = await arr<{ name: string }[]>("lidarr", "GET", "system/plugins");
+  if (plugins.some((p) => p.name === "Tubifarry")) return { changed: false };
+  const c = await arr<{ id: number }>("lidarr", "POST", "command", { body: { name: "InstallPlugin", githubUrl: "https://github.com/TypNull/Tubifarry" } });
+  for (let i = 0; i < 120; i++) {
+    const s = await arr<{ status: string; message?: string }>("lidarr", "GET", `command/${c.id}`);
+    if (s.status === "failed") throw new Error(`Tubifarry install failed: ${s.message ?? ""}`);
+    if (s.status === "completed") break;
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  await arr("lidarr", "POST", "system/restart").catch(() => {});
+  await new Promise((r) => setTimeout(r, 15000));
+  await retry(() => arr("lidarr", "GET", "system/status"), "lidarr back", 40, 3000);
+  return { changed: true, detail: "Tubifarry installed, Lidarr restarted" };
+}
+async function lidarrSlskd() {
+  const plugins = await arr<{ name: string }[]>("lidarr", "GET", "system/plugins");
+  if (!plugins.some((p) => p.name === "Tubifarry")) return "skip" as const;
+  const conn = { baseUrl: "http://slskd:5030", apiKey: env("SLSKD_API_KEY") };
+  const a = await ensureProvider("lidarr", "indexer", "Soulseek", "SlskdIndexer", conn, { enableRss: false, enableAutomaticSearch: true, enableInteractiveSearch: true, priority: 30 });
+  const b = await ensureProvider("lidarr", "downloadclient", "Soulseek", "SlskdClient", { ...conn, host: "slskd" }, { priority: 2, removeCompletedDownloads: true, removeFailedDownloads: true });
+  return { changed: a || b };
+}
+
 // --- Bazarr: languages + default profile + keyless providers ----------------------------------------------
 async function bazarrSettings() {
   const s = await retry(() => bazarr<Record<string, any>>("GET", "system/settings"), "bazarr up", 60);
@@ -279,6 +304,8 @@ export function allSteps(): Record<string, Step> {
     ...arrSteps("radarr"),
     ...arrSteps("sonarr"),
     ...arrSteps("lidarr"),
+    "lidarr.tubifarry": lidarrTubifarry,
+    "lidarr.slskd": lidarrSlskd,
     "prowlarr.apps": prowlarrApps,
     "prowlarr.qbittorrent": prowlarrQbit,
     "bazarr.settings": bazarrSettings,
