@@ -1,9 +1,9 @@
 // Import drop folder (/data/import/{movies,tv,music}): purchases, public-domain works, Ari's own library.
 // Movies/TV: anything named "Title (Year)" that Radarr/Sonarr don't know yet is looked up and added
-// (monitored, no search), then a "downloaded scan" in Copy mode imports it, which hardlinks (same inode)
+// (monitored, no search), then a manual import in copy mode imports it, which hardlinks (same inode)
 // into /data/media. Music goes through beets (MusicBrainz tags, ReplayGain, art) and moves into the library.
 import fs from "node:fs";
-import { arr, getSetting } from "@obelisk/backends";
+import { arr, getSetting, setSetting } from "@obelisk/backends";
 import { importMusicDir, refreshLibrary } from "./discs.ts";
 import { log } from "./util.ts";
 
@@ -47,15 +47,32 @@ async function ensureKnown(app: "radarr" | "sonarr", name: string) {
   seen.add(key);
 }
 
+interface Candidate { path: string; movie?: { id: number }; series?: { id: number }; episodes?: { id: number }[]; quality: unknown; languages: unknown; releaseGroup?: string; rejections?: { reason: string }[] }
+
+/** Manual import in "copy" mode: Radarr/Sonarr hardlink when source and library share a filesystem. */
+async function manualImport(app: "radarr" | "sonarr", dir: string): Promise<number> {
+  const cands = await arr<Candidate[]>(app, "GET", "manualimport", { query: { folder: dir, filterExistingFiles: true } });
+  const done = new Set(getSetting<string[]>(`imports.done.${app}`, []));
+  const files = cands.filter((c) => !c.rejections?.length && !done.has(c.path) && (app === "radarr" ? c.movie : c.series && c.episodes?.length)).map((c) =>
+    app === "radarr"
+      ? { path: c.path, movieId: c.movie!.id, quality: c.quality, languages: c.languages, releaseGroup: c.releaseGroup ?? "" }
+      : { path: c.path, seriesId: c.series!.id, episodeIds: c.episodes!.map((e) => e.id), quality: c.quality, languages: c.languages, releaseGroup: c.releaseGroup ?? "" });
+  for (const c of cands) if (c.rejections?.length && !done.has(c.path)) log("import rejected", app, c.path, c.rejections.map((r) => r.reason).join("; "));
+  if (!files.length) return 0;
+  await arr(app, "POST", "command", { body: { name: "ManualImport", files, importMode: "copy" } });
+  setSetting(`imports.done.${app}`, [...done, ...files.map((f) => f.path)].slice(-5000));
+  return files.length;
+}
+
 export async function scanImports() {
-  for (const [dir, app, cmd] of [["/data/import/movies", "radarr", "DownloadedMoviesScan"], ["/data/import/tv", "sonarr", "DownloadedEpisodesScan"]] as const) {
+  for (const [dir, app] of [["/data/import/movies", "radarr"], ["/data/import/tv", "sonarr"]] as const) {
     const sig = signature(dir);
     if (!sig || sig === lastScan[dir]) continue;
     lastScan[dir] = sig;
     try {
       for (const e of entries(dir)) await ensureKnown(app, e).catch((err) => log("import add", e, (err as Error).message));
-      await arr(app, "POST", "command", { body: { name: cmd, path: dir, importMode: "Copy" } });
-      log("import scan", app);
+      const n = await manualImport(app, dir);
+      if (n) { log("import", app, n, "file(s)"); setTimeout(() => void refreshLibrary("import"), 30_000); }
     } catch (e) { log("import scan", app, (e as Error).message); }
   }
   const m = "/data/import/music";
