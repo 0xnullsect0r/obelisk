@@ -125,12 +125,12 @@ def eject(drive):
     return (200 if code == 0 else 500), {"ejected": code == 0, "log": out}
 
 
-def beets_import(path):
+def beets_import(path, in_place=False):
     real = os.path.realpath(path)
     if not re.match(r"^/data/(import|media/music|soulseek/complete|torrents/music)(/|$)", real) or ".." in path:
         return 400, {"error": "path not allowed"}
     code, out = run(["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml",
-                     "import", "-q", real], 3600)
+                     "import", "-q", *(["-C"] if in_place else []), real], 3600)
     return (200 if code == 0 else 500), {"ok": code == 0, "log": out}
 
 
@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/eject":
                 return self._send(*eject(str(b.get("drive"))))
             if self.path == "/beets/import" and isinstance(b.get("path"), str):
-                return self._send(*beets_import(b["path"]))
+                return self._send(*beets_import(b["path"], b.get("inPlace") is True))
             if self.path == "/jellyfin/restart":
                 c, o = run(compose("restart", "jellyfin"), 300)
                 return self._send(200 if c == 0 else 500, {"ok": c == 0})

@@ -1,0 +1,26 @@
+# obelisk-worker: Node runs the TypeScript sources directly (type stripping). Build from the repo root:
+#   docker build -f infra/Dockerfile.worker -t ghcr.io/0xnullsect0r/obelisk-worker:<tag> .
+ARG NODE_VERSION=24
+FROM node:${NODE_VERSION}-trixie-slim AS deps
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/backends/package.json packages/backends/
+COPY apps/worker/package.json apps/worker/
+RUN pnpm install --frozen-lockfile --prod --filter @obelisk/worker...
+
+FROM node:${NODE_VERSION}-trixie-slim
+ARG OBELISK_VERSION=dev
+ENV NODE_ENV=production OBELISK_VERSION=${OBELISK_VERSION}
+RUN groupadd -g 1500 obelisk && useradd -u 1500 -g 1500 -M -d /app -s /usr/sbin/nologin obelisk
+WORKDIR /app
+COPY --from=deps /app ./
+COPY packages/backends/src packages/backends/src
+COPY apps/worker/src apps/worker/src
+USER 1500:1500
+WORKDIR /app/apps/worker
+EXPOSE 8090 8099
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "src/main.ts"]
+CMD ["run"]
