@@ -1,0 +1,4 @@
+#!/bin/sh
+# Apple USB SuperDrive vendor unlock (udev, on add). Logs the SCSI status so `journalctl -t obelisk-superdrive` shows it ran.
+out=$(/usr/bin/sg_raw --cmdset=1 "/dev/$1" EA 00 00 00 00 00 01 2>&1 | tail -1)
+logger -t obelisk-superdrive "unlock /dev/$1: $out"

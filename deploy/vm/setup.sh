@@ -137,6 +137,7 @@ systemctl enable --now obelisk-snapraid-sync.timer obelisk-snapraid-scrub.timer 
 install -m 0644 "$(dirname "$0")"/udev/90-superdrive.rules /etc/udev/rules.d/
 install -m 0644 "$(dirname "$0")"/udev/91-obelisk-disc.rules /etc/udev/rules.d/
 install -m 0755 "$(dirname "$0")"/obelisk-disc /usr/local/bin/obelisk-disc
+install -m 0755 "$(dirname "$0")"/obelisk-superdrive-unlock /usr/local/bin/obelisk-superdrive-unlock
 udevadm control --reload
 
 log "done: $(df -h --output=target,size,avail /data /scratch /fast /opt/obelisk/appdata | tail -n +2 | tr -s ' ' | tr '\n' ';')"
