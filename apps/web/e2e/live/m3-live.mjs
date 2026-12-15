@@ -1,0 +1,44 @@
+// M3 live acceptance against the public origin with a CDP virtual authenticator.
+// Usage: SETUP_TOKEN=... node apps/web/e2e/live/m3-live.mjs https://obelisk.nullsect0r.dev
+// Registers a TEST passkey; afterwards wipe passkeys/sessions/devices on the node so setup reopens.
+import { chromium } from "@playwright/test";
+const base = process.argv[2];
+const ok = (c, m) => console.log(`${c ? "PASS" : "FAIL"} ${m}`);
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ baseURL: base });
+const page = await ctx.newPage();
+const cdp = await ctx.newCDPSession(page);
+await cdp.send("WebAuthn.enable");
+await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true } });
+ok((await ctx.request.get("/api/v1/library/home")).status() === 401, "unauthenticated /api/v1/library/home is 401");
+ok((await (await ctx.request.get("/api/v1/health")).json()).ok === true, "public health ok");
+await page.goto(`/setup?token=${process.env.SETUP_TOKEN}`);
+await page.getByLabel("Name this passkey").fill("M3 test key (delete)");
+await page.getByTestId("setup-submit").click();
+await page.waitForURL(/\/$/, { timeout: 20000 }).catch(() => {});
+ok(new URL(page.url()).pathname === "/", "setup registered a passkey and signed in");
+const again = await ctx.request.get(`/setup?token=${process.env.SETUP_TOKEN}`);
+console.log("info: setup page after first passkey ->", again.status());
+const origin = { origin: base };
+ok((await ctx.request.post("/api/v1/auth/logout", { headers: origin })).ok(), "logout");
+await page.goto("/");
+await page.waitForURL(/\/login/);
+await page.getByTestId("passkey-login").click();
+await page.waitForURL(/\/$/, { timeout: 20000 }).catch(() => {});
+ok(new URL(page.url()).pathname === "/", "passkey login");
+ok((await ctx.request.get("/api/v1/library/home")).ok(), "library home as owner");
+const pair = await ctx.request.post("/api/v1/devices/pair", { headers: origin });
+const { code } = await pair.json();
+ok(pair.status() === 201 && !!code, "pairing code issued");
+const anon = await chromium.launch().then((b) => b.newContext({ baseURL: base }));
+const claim = await anon.request.post("/api/v1/devices/claim", { data: { code, name: "M3 test device", platform: "test" } });
+const { token, deviceId } = await claim.json();
+ok(claim.ok() && !!token, "device claimed a token");
+const bearer = { authorization: `Bearer ${token}` };
+ok((await anon.request.get("/api/v1/library/home", { headers: bearer })).ok(), "device token reads /api/v1");
+ok((await anon.request.post("/api/v1/devices/pair", { headers: bearer })).status() === 403, "device token cannot create pairing codes");
+ok((await ctx.request.delete(`/api/v1/devices/${deviceId}`, { headers: origin })).ok(), "owner revoked the device");
+ok((await anon.request.get("/api/v1/library/home", { headers: bearer })).status() === 401, "revoked token gets 401");
+ok((await anon.request.post("/api/v1/devices/claim", { data: { code, name: "x" } })).status() === 401, "pairing code is single-use");
+await browser.close();
+process.exit(0);
