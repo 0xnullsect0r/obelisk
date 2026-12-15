@@ -1,0 +1,9 @@
+[Unit]
+Description=Obelisk SnapRAID scrub (8% of the array, blocks older than 10 days)
+RequiresMountsFor=/mnt/disk1 /mnt/disk2 /mnt/parity1
+After=obelisk-snapraid-sync.service
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/obelisk-snapraid scrub

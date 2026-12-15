@@ -1,0 +1,3 @@
+# Disc inserted/removed on any optical drive -> tell the Obelisk worker (ARM's own udev rule is not used).
+# Skip the Proxmox cloud-init drive (QEMU model).
+ACTION=="change", KERNEL=="sr[0-9]*", ENV{ID_MODEL}!="QEMU_CD-ROM", RUN+="/usr/local/bin/obelisk-disc notify %k"

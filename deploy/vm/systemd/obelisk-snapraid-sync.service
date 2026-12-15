@@ -1,0 +1,8 @@
+[Unit]
+Description=Obelisk SnapRAID sync
+RequiresMountsFor=/mnt/disk1 /mnt/disk2 /mnt/parity1
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/obelisk-snapraid sync
