@@ -54,6 +54,13 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Artwork for the notification / lock screen / Android Auto (they can't send the device token).
+             Read-only, and it only serves library images (see ArtProvider). -->
+        <provider
+            android:name=".playback.ArtProvider"
+            android:authorities="dev.nullsect0r.obelisk.art"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data android:name="com.google.android.gms.car.notification.SmallIcon" android:resource="@drawable/ic_stat_obelisk" />
 
