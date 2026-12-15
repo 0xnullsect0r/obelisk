@@ -137,7 +137,7 @@ def beets_import(path, in_place=False):
     if not re.match(r"^/data/(import|media/music|soulseek/complete|torrents/music)(/|$)", real) or ".." in path:
         return 400, {"error": "path not allowed"}
     code, out = run(["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml",
-                     "import", "-q", *(["-C"] if in_place else []), real], 3600)
+                     "import", "-q", *(["-C", "-M"] if in_place else []), real], 3600)
     return (200 if code == 0 else 500), {"ok": code == 0, "log": out}
 
 
@@ -155,7 +155,7 @@ def beets_asis(path, artist, album, year):
         sets += ["--set", f"year={year}"]
     beet = ["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml"]
     # In place first (-C) so the original file names are still there to take titles from; then move.
-    code, out = run(beet + ["import", "-q", "-A", "-C", *sets, real], 3600)
+    code, out = run(beet + ["import", "-q", "-A", "-C", "-M", *sets, real], 3600)
     if code != 0:
         return 500, {"ok": False, "log": out}
     c, listing = run_stdout(beet + ["ls", "-f", "$id\t$path", f"path:{real}"], 300)
