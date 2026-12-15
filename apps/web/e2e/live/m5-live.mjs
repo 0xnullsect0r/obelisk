@@ -34,8 +34,8 @@ ok(again?.status && again.status !== "none", `badge after Get: ${again?.status}`
 // Manual "pick release"
 const radarrId = g1.j?.id ?? g1.j?.arrId ?? again?.arrId ?? again?.id ?? Number(process.env.RADARR_ID);
 const rel = await api(`/api/v1/downloads/radarr/${radarrId}/releases`);
-const releases = rel.j?.items ?? rel.j ?? [];
-ok(rel.status === 200 && releases.length > 0, `pick release lists ${releases.length} release(s) from the indexer`);
+const releases = Array.isArray(rel.j?.items) ? rel.j.items : [];
+ok(rel.status === 200 && releases.length > 0, `pick release lists ${releases.length} release(s) from the indexer (${rel.status} ${rel.j?.error ?? ""})`);
 const best = releases.filter((r) => !r.rejected).sort((a, b) => (a.size ?? 0) - (b.size ?? 0))[0] ?? releases[0];
 if (best) { const gr = await api("/api/v1/downloads/radarr/releases/grab", { method: "POST", body: JSON.stringify({ guid: best.guid, indexerId: best.indexerId }) }); ok(gr.status === 201, `grabbed "${best.title}" (${gr.status})`); }
 

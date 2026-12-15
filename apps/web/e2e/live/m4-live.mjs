@@ -13,7 +13,7 @@ const find = async (q, type) => ((await (await api(`/api/v1/library/search?q=${e
 
 const home = await (await api("/api/v1/library/home")).json();
 ok(JSON.stringify(home).includes("Big Buck Bunny"), "home lists recently added movie");
-const movie = await find("Big Buck Bunny", "movie"), ep = await find("Riley", "episode"), track = await find("Ballade", "track");
+const movie = await find("Big Buck Bunny", "movie"), ep = await find("Riley", "episode"), track = await find(process.env.TRACK_QUERY ?? "Ballade", "track");
 ok(!!movie && !!ep && !!track, `search finds movie/episode/track (${movie?.id?.slice(0,6)}/${ep?.id?.slice(0,6)}/${track?.id?.slice(0,6)})`);
 const shows = await (await api("/api/v1/library/items?type=shows")).json();
 ok(JSON.stringify(shows).toLowerCase().includes("life of riley"), "TV browse lists the series");
