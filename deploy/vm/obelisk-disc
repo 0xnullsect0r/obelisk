@@ -9,7 +9,8 @@ label=$(printf '%s\n' "$state" | sed -n 's/^ID_FS_LABEL=//p')
 audio=$(printf '%s\n' "$state" | sed -n 's/^ID_CDROM_MEDIA_TRACK_COUNT_AUDIO=//p')
 dvd=$(printf '%s\n' "$state" | grep -c '^ID_CDROM_MEDIA_DVD=1')
 serial=$(printf '%s\n' "$state" | sed -n 's/^ID_SERIAL_SHORT=//p')
-( curl -fsS -m 5 -H 'content-type: application/json' \
+tok=$(sed -n 's/^OBELISK_INTERNAL_TOKEN=//p' /opt/obelisk/.env 2>/dev/null)
+( curl -fsS -m 5 -H 'content-type: application/json' -H "authorization: Bearer $tok" \
   -d "{\"dev\":\"$2\",\"media\":\"${media:-0}\",\"label\":\"$label\",\"audioTracks\":\"${audio:-0}\",\"dvd\":$dvd,\"serial\":\"$serial\"}" \
   http://127.0.0.1:8099/disc/event >/dev/null 2>&1 || logger -t obelisk-disc "worker unreachable for $2" ) &
 exit 0

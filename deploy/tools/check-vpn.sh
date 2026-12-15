@@ -7,6 +7,7 @@ home=$(curl -s -4 -m 10 https://ifconfig.me)
 echo "home egress: $home"
 echo "== VPN on"; w /vpn POST '{"on":true}'
 for i in $(seq 1 24); do docker compose -f compose.yaml -f compose.vpn.yaml exec -T gluetun wget -qO- --header "X-API-Key: $(grep ^GLUETUN_API_KEY= .env | cut -d= -f2)" http://127.0.0.1:8000/v1/portforward </dev/null | grep -q "\"port\":[1-9]" && break; sleep 5; done
+sleep 35   # the worker applies the forwarded port every 30 s
 echo "qbit egress: $(egress)"
 echo "gluetun pf: $(docker compose exec -T gluetun wget -qO- --header "X-API-Key: $(grep ^GLUETUN_API_KEY= .env | cut -d= -f2)" http://127.0.0.1:8000/v1/portforward </dev/null)"
 docker compose exec -T obelisk-web node -e "

@@ -42,10 +42,27 @@ services:
   obelisk-web:
     <<: *common
     image: ${OBELISK_WEB_IMAGE:-ghcr.io/0xnullsect0r/obelisk-web:latest}
-    env_file: .env
+    # Only what the gateway needs (it faces the internet): no backup, VPN, Soulseek, ARM or qBittorrent secrets.
     environment:
+      TZ: ${TZ:-Etc/UTC}
       OBELISK_DB: /appdata/obelisk/obelisk.db
       WORKER_URL: http://obelisk-worker:8090
+      OBELISK_PUBLIC_URL: ${OBELISK_PUBLIC_URL}
+      OBELISK_RP_ID: ${OBELISK_RP_ID}
+      OBELISK_TRUSTED_PROXIES: ${OBELISK_TRUSTED_PROXIES}
+      OBELISK_SECRET: ${OBELISK_SECRET}
+      OBELISK_INTERNAL_TOKEN: ${OBELISK_INTERNAL_TOKEN}
+      OBELISK_SETUP_TOKEN: ${OBELISK_SETUP_TOKEN:-}
+      OBELISK_SETUP_TOKEN_ISSUED: ${OBELISK_SETUP_TOKEN_ISSUED:-}
+      OBELISK_RECOVERY_HASHES: ${OBELISK_RECOVERY_HASHES:-}
+      JELLYFIN_ADMIN_USER: ${JELLYFIN_ADMIN_USER}
+      JELLYFIN_ADMIN_PASSWORD: ${JELLYFIN_ADMIN_PASSWORD}
+      JELLYFIN_OWNER_PASSWORD: ${JELLYFIN_OWNER_PASSWORD}
+      SONARR_API_KEY: ${SONARR_API_KEY}
+      RADARR_API_KEY: ${RADARR_API_KEY}
+      LIDARR_API_KEY: ${LIDARR_API_KEY}
+      PROWLARR_API_KEY: ${PROWLARR_API_KEY}
+      BAZARR_API_KEY: ${BAZARR_API_KEY}
     ports: ["${TS_IP:?set TS_IP to the tailscale IPv4}:8443:3000"]
     volumes:
       - ${APPDATA:-/opt/obelisk/appdata}/obelisk:/appdata/obelisk
@@ -214,7 +231,9 @@ services:
   arm:
     <<: *common
     image: automaticrippingmachine/automatic-ripping-machine:2.25.0
-    privileged: true            # ARM needs raw SCSI access to the drive (sg) for CDDA + MakeMKV
+    # Not privileged (it parses untrusted disc data): only the drive's two device nodes + raw SCSI I/O.
+    cap_add: [SYS_RAWIO]
+    group_add: ["24"]           # cdrom
     environment:
       ARM_UID: "1500"
       ARM_GID: "1500"

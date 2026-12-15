@@ -14,7 +14,9 @@ export const GET = route<{ id: string; type: string }>({ auth: "any" }, async ({
   const up = await jfFetch(`/Items/${params.id}/Images/${params.type}?${q}`, { signal: req.signal, headers: { "if-none-match": req.headers.get("if-none-match") ?? "" } });
   if (up.status === 404) return new Response(null, { status: 404 });
   if (!up.ok && up.status !== 304) throw new HttpError(502, "image unavailable");
-  const h = new Headers({ "content-type": up.headers.get("content-type") ?? "image/jpeg", "cache-control": tag ? "private, max-age=31536000, immutable" : "private, max-age=3600" });
+  const upType = up.headers.get("content-type") ?? "image/jpeg";
+  if (up.status !== 304 && !/^image\/(jpeg|png|webp|gif|avif)\b/.test(upType)) throw new HttpError(502, "image unavailable");
+  const h = new Headers({ "content-type": upType, "cache-control": tag ? "private, max-age=31536000, immutable" : "private, max-age=3600" });
   const etag = up.headers.get("etag");
   if (etag) h.set("etag", etag);
   return new Response(up.status === 304 ? null : up.body, { status: up.status, headers: h });

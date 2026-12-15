@@ -35,7 +35,11 @@ export function proxy(req: NextRequest) {
   const expected = new URL(process.env.OBELISK_PUBLIC_URL || "http://localhost:3000").origin;
   if (pathname.startsWith("/api/")) {
     if (crossOrigin(req.method, req.headers, expected)) return NextResponse.json({ error: "cross-site request refused" }, { status: 403 });
-    return NextResponse.next();
+    // API responses are data/media, never documents: nothing in them may run if opened top-level.
+    const res = NextResponse.next();
+    res.headers.set("content-security-policy", "default-src 'none'; sandbox; frame-ancestors 'none'");
+    res.headers.set("x-content-type-options", "nosniff");
+    return res;
   }
   const nonce = btoa(crypto.randomUUID());
   const policy = csp(nonce);

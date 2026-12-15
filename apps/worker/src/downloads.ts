@@ -80,8 +80,18 @@ export async function vpnState(fresh = false): Promise<VpnState> {
   return v;
 }
 
+/** VPN on: keep qBittorrent's listening port equal to the port ProtonVPN forwards (it changes on reconnect). */
+export async function syncForwardedPort(): Promise<void> {
+  const v = await vpnState(true);
+  if (!v.on || !v.forwardedPort) return;
+  const prefs = await qbit<{ listen_port: number }>("GET", "app/preferences");
+  if (prefs.listen_port === v.forwardedPort) return;
+  await qbit("POST", "app/setPreferences", { form: { json: JSON.stringify({ listen_port: v.forwardedPort, random_port: false, upnp: false }) } });
+}
+
 export async function downloadAction(source: string, id: string, action: string): Promise<void> {
   if (source === "qbit") {
+    if (!/^[a-f0-9]{40}([a-f0-9]{24})?$/i.test(id)) throw new Error("bad torrent id");
     const map: Record<string, string> = { pause: "torrents/stop", resume: "torrents/start", remove: "torrents/delete" };
     if (!map[action]) throw new Error("bad action");
     await qbit("POST", map[action], { form: { hashes: id, ...(action === "remove" ? { deleteFiles: "true" } : {}) } });

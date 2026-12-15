@@ -69,7 +69,7 @@ function qbittorrent(): boolean {
   const webui: Record<string, string> = {
     Username: env("QBIT_USER", "obelisk"),
     Password_PBKDF2: storedHash && qbitHashMatches(storedHash, pw) ? storedHash : qbitPasswordHash(pw),
-    LocalHostAuth: "false",          // gluetun's port-forward hook posts from 127.0.0.1
+    LocalHostAuth: "true",           // with the VPN on, slskd shares this network namespace: no localhost bypass
     HostHeaderValidation: "false",
     Port: "8080",
     UseUPnP: "false",

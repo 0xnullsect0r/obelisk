@@ -166,7 +166,7 @@ export function reviewItems() {
   return openDb().prepare("SELECT id, source, path, kind, guess, created_at AS createdAt FROM review_items WHERE status = 'pending' ORDER BY id").all()
     .map((r: any) => ({ ...r, name: path.basename(r.path) }));
 }
-const clean = (s: string) => s.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+const clean = (s: string) => { const c = s.replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\s+/g, " ").trim().slice(0, 120); return /^\.+$/.test(c) ? "" : c; };
 export async function resolveReview(id: number, b: { type: string; title: string; year?: number; season?: number; episode?: number; artist?: string }) {
   const r = openDb().prepare("SELECT * FROM review_items WHERE id = ? AND status = 'pending'").get(id) as Record<string, any> | undefined;
   if (!r) throw new Error("not found");

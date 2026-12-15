@@ -112,6 +112,7 @@ export function startServers() {
 
   const agent = http.createServer(async (req, res) => {
     try {
+      if (!token || !safeEqual(req.headers.authorization ?? "", `Bearer ${token}`)) return send(res, 401, { error: "unauthorized" });
       if (req.method === "POST" && req.url === "/disc/event") {
         const b = await readBody(req);
         if (typeof b.dev !== "string" || !/^sr\d+$/.test(b.dev)) return send(res, 400, { error: "bad dev" });

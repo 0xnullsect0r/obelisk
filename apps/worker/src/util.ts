@@ -22,7 +22,7 @@ export const readOr = (file: string, d = ""): string => { try { return fs.readFi
 
 /** HMAC token for webhook URLs (backends can't send our bearer). */
 export const hookToken = (name: string): string =>
-  crypto.createHmac("sha256", env("OBELISK_INTERNAL_TOKEN", "dev")).update(`hook:${name}`).digest("hex").slice(0, 32);
+  crypto.createHmac("sha256", env("OBELISK_INTERNAL_TOKEN") || (() => { throw new Error("OBELISK_INTERNAL_TOKEN is not set"); })()).update(`hook:${name}`).digest("hex").slice(0, 32);
 export const safeEqual = (a: string, b: string): boolean =>
   a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 

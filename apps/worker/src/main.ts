@@ -4,7 +4,7 @@ import { preseed } from "./preseed.ts";
 import { provision } from "./provision.ts";
 import { startServers } from "./server.ts";
 import { clientCount, emit } from "./events.ts";
-import { downloads, vpnState } from "./downloads.ts";
+import { downloads, syncForwardedPort, vpnState } from "./downloads.ts";
 import { pollArm, postProcess } from "./discs.ts";
 import { scanImports } from "./imports.ts";
 import { resumeOffline } from "./offline.ts";
@@ -25,6 +25,7 @@ async function run() {
   every(3_600_000, () => provision());
   every(3_000, async () => { if (clientCount()) emit("downloads", { items: await downloads(), vpn: await vpnState() }); });
   every(5_000, pollArm);
+  every(30_000, syncForwardedPort);
   every(60_000, scanImports);
   every(300_000, postProcess);
   every(30_000, async () => { if (clientCount()) emit("health", { services: (await hostd<{ containers: unknown[] }>("GET", "/status")).containers }); });

@@ -51,8 +51,8 @@ const ID = "[0-9a-fA-F]{32}|[0-9a-fA-F-]{36}";
 const ALLOWED = new RegExp(
   `^(videos|audio)/(${ID})/(` +
     [
-      "stream(\\.[A-Za-z0-9]{1,8})?",
-      "universal(\\.[A-Za-z0-9]{1,8})?",
+      "stream(\\.(mp4|m4v|mkv|webm|mov|ts|mp3|m4a|aac|flac|ogg|opus|oga|wav))?",
+      "universal(\\.(mp3|m4a|aac|flac|ogg|opus|oga|wav|webm))?",
       "(master|main|live)\\.m3u8",
       "hls1/[A-Za-z0-9_-]{1,64}/-?\\d{1,7}\\.(ts|mp4|m4s|aac|mp3|vtt)",
       "hls/[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}\\.(ts|mp4|m4s|aac|mp3)",
