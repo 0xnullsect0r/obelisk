@@ -73,6 +73,7 @@ class PlaybackService : MediaLibraryService() {
     private var current: String? = null
     private var lastPosSec = 0.0
     private var ticker: Job? = null
+    private val searches = ConcurrentHashMap<String, List<MediaItem>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -176,15 +177,30 @@ class PlaybackService : MediaLibraryService() {
             if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
         }
 
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> = scope.future {
+            val found = runCatching { Graph.api?.search(query)?.items.orEmpty().filter { it.type in setOf("track", "album", "artist", "playlist") }.mapNotNull(MediaItems::browse) }.getOrElse { emptyList() }
+            searches[query] = found
+            session.notifySearchResultChanged(browser, query, found.size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val all = searches[query].orEmpty()
+            val from = (page * pageSize).coerceAtMost(all.size)
+            return com.google.common.util.concurrent.Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, (from + pageSize).coerceAtMost(all.size))), params))
+        }
+
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>): ListenableFuture<List<MediaItem>> =
             scope.future { resolveAll(mediaItems).mapNotNull { it?.item }.ifEmpty { throw IOException("Not available offline") } }
 
         override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
             scope.future {
-                val r = resolveAll(mediaItems)
+                // Android Auto (or another browser) picks one track: play its album / offline group from there.
+                val (items, startAt) = if (mediaItems.size == 1 && controller.packageName != packageName) expandTrack(mediaItems[0]) else mediaItems to startIndex
+                val r = resolveAll(items)
                 val ok = r.filterNotNull()
                 if (ok.isEmpty()) throw IOException("Not available offline")
-                val start = startIndex.coerceAtLeast(0).coerceAtMost(mediaItems.lastIndex)
+                val start = startAt.coerceAtLeast(0).coerceAtMost(items.lastIndex)
                 // Skip unplayable items before the start so the chosen one stays the start.
                 val newIndex = r.take(start).count { it != null }.coerceAtMost(ok.lastIndex)
                 val first = ok[newIndex]
@@ -197,6 +213,20 @@ class PlaybackService : MediaLibraryService() {
                 MediaSession.MediaItemsWithStartPosition(ok.map { it.item }, newIndex, pos)
             }
     }
+
+    private suspend fun expandTrack(mi: MediaItem): Pair<List<MediaItem>, Int> = runCatching {
+        val id = mi.mediaId
+        Graph.offline.get(id)?.takeIf { it.done && it.isAudio }?.let { e ->
+            val group = Graph.db.offline().group(e.groupId).filter { it.done }
+            return group.map(MediaItems::offline) to group.indexOfFirst { it.itemId == id }
+        }
+        val api = Graph.api ?: return listOf(mi) to 0
+        val item = api.item(id)
+        val album = item.albumId?.takeIf { item.isAudio } ?: return listOf(mi) to 0
+        val tracks = api.children(album).items.filter { it.isAudio }
+        val i = tracks.indexOfFirst { it.id == id }
+        if (i < 0) listOf(mi) to 0 else tracks.map(MediaItems::playable) to i
+    }.getOrElse { listOf(mi) to 0 }
 
     // ---------------------------------------------------------------- progress reporting
 
