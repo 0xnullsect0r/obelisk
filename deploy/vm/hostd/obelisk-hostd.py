@@ -40,6 +40,11 @@ def run(args, timeout=600):
     return p.returncode, (p.stdout + p.stderr)[-4000:]
 
 
+def run_stdout(args, timeout=600):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    return p.returncode, p.stdout
+
+
 def compose(*extra, vpn=None):
     if vpn is None:
         vpn = vpn_on()
@@ -153,7 +158,7 @@ def beets_asis(path, artist, album, year):
     code, out = run(beet + ["import", "-q", "-A", "-C", *sets, real], 3600)
     if code != 0:
         return 500, {"ok": False, "log": out}
-    c, listing = run(beet + ["ls", "-f", "$id\t$path", f"path:{real}"], 300)
+    c, listing = run_stdout(beet + ["ls", "-f", "$id\t$path", f"path:{real}"], 300)
     for line in listing.splitlines():
         if "\t" not in line:
             continue

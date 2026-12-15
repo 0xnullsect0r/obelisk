@@ -183,7 +183,7 @@ replaygain:
   backend: ffmpeg
 fetchart:
   auto: yes
-  sources: coverart itunes amazon albumart filesystem
+  sources: [filesystem, coverart, itunes, amazon, albumart]
 embedart:
   auto: yes
 musicbrainz:
