@@ -40,8 +40,8 @@ case "${1:-}" in
     ;;
   restore-test)
     t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-    R restore latest --tag nightly --target "$t" --include '/appdata/_dumps/jellyfin_data_jellyfin.db' >/dev/null
-    f="$t/appdata/_dumps/jellyfin_data_jellyfin.db"
+    R restore latest --tag nightly --target "$t" --include '/opt/obelisk/appdata/_dumps/jellyfin_data_jellyfin.db' >/dev/null
+    f="$t/opt/obelisk/appdata/_dumps/jellyfin_data_jellyfin.db"
     ok=$(sqlite3 "$f" 'PRAGMA integrity_check;'); n=$(sqlite3 "$f" "select count(*) from BaseItems where Type like '%Movie' or Type like '%Episode' or Type like '%Audio';")
     live=$(sqlite3 "file:appdata/jellyfin/data/jellyfin.db?mode=ro" "select count(*) from BaseItems where Type like '%Movie' or Type like '%Episode' or Type like '%Audio';")
     echo "restored Jellyfin library.db: integrity=$ok media items=$n (live $live)"
