@@ -1,0 +1,658 @@
+openapi: 3.1.0
+info:
+  title: Obelisk API
+  version: "1"
+  summary: The one API of an Obelisk instance, used by the web UI and the Android app.
+  description: |
+    Everything under `/api/v1`. The server holds every backend URL, key and token (Jellyfin, the
+    arrs, Prowlarr, the worker); none of them ever appears in a response, and stream/playlist URLs
+    always point back at `/api/v1/stream/...`.
+
+    **Auth.** Either the owner's session cookie `__Host-obelisk` (web; Secure, HttpOnly,
+    SameSite=Lax, 30-day sliding) or `Authorization: Bearer <device token>` (paired devices). If an
+    Authorization header is present it alone decides. Device tokens get `403` on owner-only routes
+    (passkeys, sessions, pairing, device revocation, Settings → Sources, VPN switch, quality
+    defaults, provisioning, backups run).
+
+    **CSRF.** Cookie-authenticated POST/PUT/PATCH/DELETE must carry `Origin` equal to
+    `OBELISK_PUBLIC_URL` (or, without Origin, `Sec-Fetch-Site: same-origin`); otherwise `403`.
+
+    **Errors.** JSON `{error: string, ...}`. `401` unauthenticated, `403` forbidden / cross-site,
+    `429` rate limited, `502`/`503` a backend is unreachable (`service` names it).
+  license:
+    name: ACSL v1.4
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - device: []
+tags:
+  - name: auth
+  - name: devices
+  - name: library
+  - name: playback
+  - name: discover
+  - name: downloads
+  - name: discs
+  - name: settings
+  - name: offline
+  - name: events
+
+paths:
+  /health:
+    get:
+      tags: [auth]
+      summary: Public status (no secrets)
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [ok, version], properties: { ok: { type: boolean }, version: { type: string } } } } } }
+
+  # ------------------------------------------------------------------ auth
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Who is calling, and whether first-run setup is open
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { signedIn: { type: boolean }, kind: { type: [string, "null"], enum: [owner, device, null] }, setupOpen: { type: boolean }, hasPasskeys: { type: boolean } } } } } }
+  /auth/setup/options:
+    post:
+      tags: [auth]
+      summary: Registration options for the first passkey (setup token, 30 min, only while no passkey exists)
+      security: []
+      x-rate-limit: 10 per 5 min per address
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WebAuthnOptions" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /auth/setup/verify:
+    post:
+      tags: [auth]
+      summary: Store the first passkey and start a session (sets the cookie)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token, challengeId, response], properties: { token: { type: string }, challengeId: { type: string }, response: { type: object, description: "RegistrationResponseJSON" }, name: { type: string, maxLength: 60 } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/SessionStarted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /auth/login/options:
+    post:
+      tags: [auth]
+      summary: Authentication options (discoverable credentials, user verification required)
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/WebAuthnOptions" }
+  /auth/login/verify:
+    post:
+      tags: [auth]
+      summary: Verify a passkey assertion and start a session
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [challengeId, response], properties: { challengeId: { type: string }, response: { type: object, description: "AuthenticationResponseJSON" } } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/SessionStarted" }
+        "401": { $ref: "#/components/responses/Error" }
+  /auth/recovery:
+    post:
+      tags: [auth]
+      summary: Sign in with a single-use recovery code
+      security: []
+      x-rate-limit: 5 per 15 min per address
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string, example: "abcde-fghij-klmno" } } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/SessionStarted" }
+        "401": { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: End this session
+      security: [{ session: [] }]
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /auth/passkeys:
+    get:
+      tags: [auth]
+      summary: List passkeys
+      security: [{ session: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, createdAt: { $ref: "#/components/schemas/Millis" }, lastUsedAt: { $ref: "#/components/schemas/MillisOrNull" } } } } } } } } }
+    post:
+      tags: [auth]
+      summary: Add a passkey (after POST /auth/passkeys/options)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [challengeId, response], properties: { challengeId: { type: string }, response: { type: object }, name: { type: string } } } } } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } } }, "400": { $ref: "#/components/responses/Error" } }
+  /auth/passkeys/options:
+    post:
+      tags: [auth]
+      summary: Registration options for another passkey
+      security: [{ session: [] }]
+      responses: { "200": { $ref: "#/components/responses/WebAuthnOptions" } }
+  /auth/passkeys/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [auth]
+      summary: Rename
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 60 } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } }
+    delete:
+      tags: [auth]
+      summary: Delete (refused for the last passkey, 409)
+      security: [{ session: [] }]
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "409": { $ref: "#/components/responses/Error" } }
+  /auth/sessions:
+    get:
+      tags: [auth]
+      summary: List owner sessions
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: string, description: "sha256 of the session id" }, createdAt: { $ref: "#/components/schemas/Millis" }, lastSeenAt: { $ref: "#/components/schemas/Millis" }, expiresAt: { $ref: "#/components/schemas/Millis" }, userAgent: { type: [string, "null"] }, ip: { type: [string, "null"] }, current: { type: boolean } } } } } } } }
+  /auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      summary: Revoke a session
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } }
+
+  # ------------------------------------------------------------------ devices
+  /devices:
+    get:
+      tags: [devices]
+      summary: Paired devices
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Device" } } } } } } }
+  /devices/pair:
+    post:
+      tags: [devices]
+      summary: Create a pairing code (owner only; 5 minutes, single use)
+      security: [{ session: [] }]
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, required: [code, url, qr, expiresAt], properties: { code: { type: string, example: "K7QF-M2XA" }, url: { type: string, example: "obelisk://pair?url=https%3A%2F%2Fobelisk.example&code=K7QF-M2XA" }, qr: { type: string, description: "SVG markup of the QR of url" }, expiresAt: { $ref: "#/components/schemas/Millis" } } } } }
+  /devices/claim:
+    post:
+      tags: [devices]
+      summary: Trade a pairing code for a device token (public; the app calls it)
+      security: []
+      x-rate-limit: 10 per 10 min per address
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string }, name: { type: string, maxLength: 80 }, platform: { type: string, default: android } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [token, deviceId], properties: { token: { type: string, description: "256-bit bearer token, shown once (stored hashed)" }, deviceId: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /devices/{id}:
+    delete:
+      tags: [devices]
+      summary: Revoke a device (owner only); its next request gets 401
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } }
+
+  # ------------------------------------------------------------------ library
+  /library/home:
+    get:
+      tags: [library]
+      summary: Continue watching, next up, recently added
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { resume: { $ref: "#/components/schemas/Items" }, nextUp: { $ref: "#/components/schemas/Items" }, latest: { type: object, properties: { movies: { $ref: "#/components/schemas/Items" }, shows: { $ref: "#/components/schemas/Items" }, music: { $ref: "#/components/schemas/Items" } } } } } } }
+  /library/items:
+    get:
+      tags: [library]
+      summary: Browse
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [movies, shows, seasons, episodes, artists, albums, tracks, playlists, collections] } }
+        - { name: parentId, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, added, year, played, random], default: name } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: start, in: query, schema: { type: integer, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 60, maximum: 200 } }
+      responses: { "200": { $ref: "#/components/responses/ItemPage" } }
+  /library/items/{id}:
+    get:
+      tags: [library]
+      summary: One item with streams and people
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ItemDetail" } } } } }
+  /library/items/{id}/children:
+    get:
+      tags: [library]
+      summary: "Children: series → seasons, season → episodes, artist → albums, album/playlist → tracks"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      responses: { "200": { $ref: "#/components/responses/ItemPage" } }
+  /library/search:
+    get:
+      tags: [library]
+      summary: Search the whole library
+      parameters: [{ name: q, in: query, required: true, schema: { type: string } }]
+      responses: { "200": { $ref: "#/components/responses/ItemPage" } }
+  /library/images/{id}/{type}:
+    get:
+      tags: [library]
+      summary: Artwork (proxied Jellyfin image; immutable when tagged)
+      parameters:
+        - { $ref: "#/components/parameters/ItemId" }
+        - { name: type, in: path, required: true, schema: { type: string, enum: [Primary, Backdrop, Thumb, Logo, Banner, Art] } }
+        - { name: w, in: query, schema: { type: integer, minimum: 32, maximum: 1920 } }
+        - { name: tag, in: query, schema: { type: string } }
+      responses: { "200": { description: Image, content: { image/*: {} } }, "304": { description: Not modified }, "404": { description: No such image } }
+
+  # ------------------------------------------------------------------ playback
+  /playback/{id}/info:
+    post:
+      tags: [playback]
+      summary: Decide how to play (direct play → remux → transcode HLS) and get a stream URL
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                caps: { type: object, description: "What the client decodes", properties: { video: { type: array, items: { type: string, enum: [h264, hevc, vp9, av1] } }, audio: { type: array, items: { type: string, enum: [aac, mp3, opus, flac, vorbis, ac3, eac3, alac] } }, containers: { type: array, items: { type: string } } } }
+                mediaSourceId: { type: string }
+                audioIndex: { type: integer }
+                subtitleIndex: { type: integer, description: "-1 = none; an image subtitle here is burned in" }
+                startSec: { type: number }
+                maxBitrate: { type: integer }
+                forceTranscode: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PlaybackInfo" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /playback/progress:
+    post:
+      tags: [playback]
+      summary: Report start / progress / stopped (resume position; Jellyfin /Sessions/Playing*)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [event, itemId, positionSec], properties: { event: { type: string, enum: [start, progress, stopped] }, itemId: { type: string }, mediaSourceId: { type: string }, playSessionId: { type: string }, positionSec: { type: number }, paused: { type: boolean }, audioIndex: { type: integer }, subtitleIndex: { type: integer }, mode: { type: string, enum: [direct, remux, transcode] } } } } }
+      responses: { "204": { description: Reported } }
+  /stream/{path}:
+    get:
+      tags: [playback]
+      summary: Media stream proxy (Range passthrough, unbuffered; HLS playlists rewritten onto /api/v1/stream)
+      description: |
+        Only Jellyfin media paths are allowed: `videos|audio/{id}/stream[.ext]`, `universal[.ext]`,
+        `master.m3u8`, `main.m3u8`, `live.m3u8`, `hls1/{playlist}/{n}.{ts|mp4|m4s|aac|mp3|vtt}` and
+        subtitle playlists. Any api key in the query is dropped; the server authenticates itself.
+      parameters:
+        - { name: path, in: path, required: true, schema: { type: string }, description: "e.g. videos/{id}/master.m3u8" }
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        "200": { description: Media or playlist }
+        "206": { description: Partial content }
+        "404": { description: Path not allowed or not found }
+    head:
+      tags: [playback]
+      summary: Same as GET without a body
+      parameters: [{ name: path, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Headers only } }
+  /subtitles/{id}/{mediaSourceId}/{index}.vtt:
+    get:
+      tags: [playback]
+      summary: A text subtitle as WebVTT
+      parameters:
+        - { $ref: "#/components/parameters/ItemId" }
+        - { name: mediaSourceId, in: path, required: true, schema: { type: string } }
+        - { name: index, in: path, required: true, schema: { type: integer } }
+      responses: { "200": { description: WebVTT, content: { text/vtt: {} } } }
+
+  # ------------------------------------------------------------------ discover
+  /discover/search:
+    get:
+      tags: [discover]
+      summary: Look up films (Radarr), shows (Sonarr) or music (Lidarr artists + albums) with status badges
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [movie, tv, music], default: movie } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DiscoverResult" } } } } } } } }
+  /discover/get:
+    post:
+      tags: [discover]
+      summary: Add (monitored, search on add) with the default quality profile + root folder
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [kind, foreignId], properties: { kind: { type: string, enum: [movie, tv, artist, album] }, foreignId: { type: string, description: "tmdbId / tvdbId / MusicBrainz id" } } } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { type: object, properties: { arr: { type: string }, id: { type: integer }, already: { type: boolean } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /discover/image:
+    get:
+      tags: [discover]
+      summary: Artwork from allow-listed metadata hosts (TMDB, TVDB, fanart.tv, Cover Art Archive, …)
+      parameters: [{ name: u, in: query, required: true, schema: { type: string, format: uri } }]
+      responses: { "200": { description: Image }, "400": { $ref: "#/components/responses/Error" } }
+
+  # ------------------------------------------------------------------ downloads
+  /downloads:
+    get:
+      tags: [downloads]
+      summary: Merged queue (arrs + qBittorrent + slskd) and VPN state
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Downloads" } } } } }
+  /downloads/{source}/{id}/{action}:
+    post:
+      tags: [downloads]
+      summary: Pause / resume / remove / retry one item
+      parameters:
+        - { name: source, in: path, required: true, schema: { type: string, enum: [qbit, slskd, sonarr, radarr, lidarr] } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [pause, resume, remove, retry] } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /downloads/{arr}/{itemId}/releases:
+    get:
+      tags: [downloads]
+      summary: Manual search ("pick release"). radarr itemId = movieId, sonarr = episodeId (or seriesId + ?season=), lidarr = albumId
+      parameters:
+        - { name: arr, in: path, required: true, schema: { type: string, enum: [radarr, sonarr, lidarr] } }
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+        - { name: season, in: query, schema: { type: integer } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Release" } } } } } } } }
+  /downloads/{arr}/releases/grab:
+    post:
+      tags: [downloads]
+      summary: Grab one release
+      parameters: [{ name: arr, in: path, required: true, schema: { type: string, enum: [radarr, sonarr, lidarr] } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [guid, indexerId], properties: { guid: { type: string }, indexerId: { type: integer } } } } } }
+      responses: { "201": { $ref: "#/components/responses/Ok" } }
+  /downloads/history:
+    get:
+      tags: [downloads]
+      summary: Recent grabs, imports and failures across the arrs
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { arr: { type: string }, id: { type: integer }, date: { type: string, format: date-time }, event: { type: string }, title: { type: string }, quality: { type: [string, "null"] }, itemId: { type: [integer, "null"] }, failed: { type: boolean }, message: { type: [string, "null"] } } } } } } } }
+
+  # ------------------------------------------------------------------ discs
+  /discs:
+    get:
+      tags: [discs]
+      summary: Drives and the auto-archive switch
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Discs" } } } } }
+  /discs/auto-archive:
+    put:
+      tags: [discs]
+      summary: Rip every disc on insert (on) or wait for "Import this disc" (off)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [on], properties: { on: { type: boolean } } } } } }
+      responses: { "200": { description: OK } }
+  /discs/{drive}/{action}:
+    post:
+      tags: [discs]
+      summary: Import (start an ARM job) or eject
+      parameters:
+        - { name: drive, in: path, required: true, schema: { type: string, example: drive0 } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [import, eject] } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /discs/{drive}/log:
+    get:
+      tags: [discs]
+      summary: Tail of the current ARM job log
+      parameters:
+        - { name: drive, in: path, required: true, schema: { type: string } }
+        - { name: lines, in: query, schema: { type: integer, default: 200, maximum: 1000 } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { lines: { type: array, items: { type: string } } } } } } } }
+  /discs/history:
+    get:
+      tags: [discs]
+      summary: Past rips
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: integer }, driveId: { type: [string, "null"] }, kind: { type: [string, "null"] }, label: { type: [string, "null"] }, title: { type: [string, "null"] }, status: { type: string }, error: { type: [string, "null"] }, startedAt: { $ref: "#/components/schemas/Millis" }, finishedAt: { $ref: "#/components/schemas/MillisOrNull" } } } } } } } } } }
+  /discs/review:
+    get:
+      tags: [discs]
+      summary: Unidentified rips waiting for a name
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { id: { type: integer }, source: { type: string }, path: { type: string }, name: { type: string }, kind: { type: [string, "null"] }, guess: { type: [string, "null"] }, createdAt: { $ref: "#/components/schemas/Millis" } } } } } } } } } }
+  /discs/review/{id}:
+    post:
+      tags: [discs]
+      summary: Name a rip; it is moved into the library and Jellyfin refreshes
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [type, title], properties: { type: { type: string, enum: [movie, tv, music] }, title: { type: string }, year: { type: integer }, season: { type: integer }, episode: { type: integer }, artist: { type: string } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+
+  # ------------------------------------------------------------------ settings
+  /settings/sources:
+    get:
+      tags: [settings]
+      summary: Configured indexers (Prowlarr), Soulseek and VPN state (owner only)
+      security: [{ session: [] }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { indexers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string }, protocol: { type: [string, "null"] }, enabled: { type: boolean }, privacy: { type: [string, "null"] }, definition: { type: [string, "null"] } } } }, soulseek: { type: [object, "null"], properties: { state: { type: [string, "null"] }, health: { type: [string, "null"] }, status: { type: [string, "null"] } } }, vpn: { $ref: "#/components/schemas/VpnState" } } } } } } }
+    post:
+      tags: [settings]
+      summary: Add an indexer from a Prowlarr definition + field values (owner only; nothing is preloaded)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { type: object, properties: { id: { type: integer }, name: { type: string } } } } } }, "400": { $ref: "#/components/responses/Error" } }
+  /settings/sources/schema:
+    get:
+      tags: [settings]
+      summary: Available indexer definitions (Prowlarr GET /indexer/schema, without fields)
+      security: [{ session: [] }]
+      parameters: [{ name: q, in: query, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { total: { type: integer }, items: { type: array, items: { type: object, properties: { definition: { type: string }, name: { type: string }, protocol: { type: [string, "null"] }, privacy: { type: [string, "null"] }, description: { type: [string, "null"] } } } } } } } } } }
+  /settings/sources/schema/{definition}:
+    get:
+      tags: [settings]
+      summary: One definition with its fields (secret field values are never returned)
+      security: [{ session: [] }]
+      parameters: [{ name: definition, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { definition: { type: string }, name: { type: string }, fields: { type: array, items: { type: object, properties: { name: { type: string }, label: { type: string }, type: { type: string }, value: {}, help: { type: [string, "null"] }, advanced: { type: boolean }, secret: { type: boolean }, options: { type: [array, "null"], items: { type: object, properties: { value: {}, name: { type: string } } } } } } } } } } } } }
+  /settings/sources/test:
+    post:
+      tags: [settings]
+      summary: Test a definition + values without saving (Prowlarr POST /indexer/test)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
+      responses: { "200": { description: Result, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, errors: { type: array, items: { type: string } } } } } } } }
+  /settings/sources/{id}:
+    delete:
+      tags: [settings]
+      summary: Remove an indexer
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /settings/vpn:
+    get:
+      tags: [settings]
+      summary: VPN state
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VpnState" } } } } }
+    post:
+      tags: [settings]
+      summary: Route downloads through ProtonVPN (on) or not (off); owner only. 409 when the key is missing
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [on], properties: { on: { type: boolean } } } } } }
+      responses: { "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/VpnState" } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /settings/quality:
+    get:
+      tags: [settings]
+      summary: Each arr's quality profiles, root folders (and Lidarr metadata profiles) and the chosen defaults
+      responses: { "200": { description: "Keyed by radarr / sonarr / lidarr", content: { application/json: { schema: { type: object, additionalProperties: { type: object, properties: { available: { type: boolean }, profiles: { type: array, items: { type: object } }, rootFolders: { type: array, items: { type: object } }, metadataProfiles: { type: [array, "null"] }, chosen: { $ref: "#/components/schemas/QualityChoice" } } } } } } } }
+    put:
+      tags: [settings]
+      summary: Save the defaults used by Get (owner only)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { radarr: { $ref: "#/components/schemas/QualityChoice" }, sonarr: { $ref: "#/components/schemas/QualityChoice" }, lidarr: { $ref: "#/components/schemas/QualityChoice" } } } } } }
+      responses: { "200": { $ref: "#/components/responses/Ok" } }
+  /settings/storage:
+    get:
+      tags: [settings]
+      summary: Pool / scratch space, SnapRAID status, SMART, Jellyfin libraries
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { disks: { type: [object, "null"], additionalProperties: { type: object, properties: { total: { type: integer }, used: { type: integer }, free: { type: integer } } } }, snapraid: { type: [object, "null"] }, smart: {}, libraries: { type: [array, "null"], items: { type: object, properties: { name: { type: string }, type: { type: [string, "null"] }, paths: { type: array, items: { type: string } } } } } } } } } } }
+  /settings/services:
+    get:
+      tags: [settings]
+      summary: Container health and images, provisioning steps
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { services: { type: array, items: { type: object, properties: { name: { type: string }, state: { type: [string, "null"] }, health: { type: [string, "null"] }, image: { type: [string, "null"] }, status: { type: [string, "null"] } } } }, provision: { type: array, items: { type: object } }, workerVersion: { type: [string, "null"] } } } } } } }
+  /settings/services/provision:
+    post:
+      tags: [settings]
+      summary: Run the provisioner again (owner only; idempotent)
+      security: [{ session: [] }]
+      responses: { "200": { description: Steps } }
+  /settings/backups:
+    get:
+      tags: [settings]
+      summary: Last backup runs
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { runs: { type: array, items: { type: object, properties: { id: { type: integer }, status: { type: string }, input: { type: [string, "null"] }, error: { type: [string, "null"] }, createdAt: { $ref: "#/components/schemas/Millis" }, finishedAt: { $ref: "#/components/schemas/MillisOrNull" } } } } } } } } } }
+    post:
+      tags: [settings]
+      summary: Run a backup now (owner only)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [kind], properties: { kind: { type: string, enum: [nightly, weekly] } } } } } }
+      responses: { "202": { description: Started, content: { application/json: { schema: { type: object, properties: { id: { type: integer } } } } } } }
+
+  # ------------------------------------------------------------------ offline
+  /offline/{itemId}:
+    post:
+      tags: [offline]
+      summary: Queue an offline copy (original, or a server-side transcode); rate-limited (CPU bound)
+      parameters: [{ name: itemId, in: path, required: true, schema: { type: string } }]
+      x-rate-limit: 30 per hour per address
+      requestBody: { content: { application/json: { schema: { type: object, properties: { profile: { type: string, enum: [original, 720p, 1080p, music-opus, music-aac], default: original } } } } } }
+      responses: { "202": { description: Queued, content: { application/json: { schema: { type: object, properties: { jobId: { type: integer } } } } } } }
+  /offline/jobs/{id}:
+    get:
+      tags: [offline]
+      summary: Offline job state
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string }, progress: { type: [number, "null"] }, sizeBytes: { type: [integer, "null"] }, ready: { type: boolean }, file: { type: [string, "null"], description: "/api/v1/offline/jobs/{id}/file when finished" } } } } } } }
+  /offline/jobs/{id}/file:
+    get:
+      tags: [offline]
+      summary: The finished file (Range supported)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }, { name: Range, in: header, schema: { type: string } }]
+      responses: { "200": { description: File }, "206": { description: Partial }, "404": { description: Not ready } }
+
+  # ------------------------------------------------------------------ events
+  /events:
+    get:
+      tags: [events]
+      summary: Server-sent events (the worker's feed, passed through)
+      description: |
+        `event: downloads` `{items: DownloadItem[], vpn: VpnState}` every 3 s while connected;
+        `event: discs` `{drives: Drive[], autoArchive}` on change; `event: job` `{id, kind, status, result?}`;
+        `event: library` `{reason}` after imports; `event: health` `{services}` every 30 s.
+        When the worker is down, a single `event: unavailable` with `retry: 10000` is sent.
+      responses: { "200": { description: Stream, content: { text/event-stream: {} } } }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-obelisk, description: "Owner session (web). Mutations also need a same-origin Origin header." }
+    device: { type: http, scheme: bearer, description: "Device token from POST /devices/claim" }
+  parameters:
+    ItemId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-fA-F-]{32,36}$" } }
+  responses:
+    Ok: { description: OK, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+    Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    WebAuthnOptions: { description: Options, content: { application/json: { schema: { type: object, required: [options, challengeId], properties: { options: { type: object, description: "PublicKeyCredential{Creation,Request}OptionsJSON" }, challengeId: { type: string, description: "Single use, 5 minutes" } } } } } }
+    SessionStarted: { description: "Signed in; sets the __Host-obelisk cookie", headers: { Set-Cookie: { schema: { type: string } } }, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+    ItemPage: { description: OK, content: { application/json: { schema: { type: object, properties: { items: { $ref: "#/components/schemas/Items" }, total: { type: integer } } } } } }
+  schemas:
+    Millis: { type: integer, description: "Unix time in milliseconds" }
+    MillisOrNull: { type: [integer, "null"] }
+    Error: { type: object, required: [error], properties: { error: { type: string }, service: { type: string }, issues: { type: array, items: { type: object } } } }
+    Device: { type: object, properties: { id: { type: string }, name: { type: string }, platform: { type: [string, "null"] }, createdAt: { $ref: "#/components/schemas/Millis" }, lastSeenAt: { $ref: "#/components/schemas/MillisOrNull" }, current: { type: boolean } } }
+    Items: { type: array, items: { $ref: "#/components/schemas/LibraryItem" } }
+    LibraryItem:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [movie, series, season, episode, artist, album, track, playlist, collection, folder, library, video] }
+        name: { type: string }
+        year: { type: [integer, "null"] }
+        overview: { type: [string, "null"] }
+        runtimeSec: { type: [integer, "null"] }
+        parentId: { type: [string, "null"] }
+        seriesId: { type: [string, "null"] }
+        seriesName: { type: [string, "null"] }
+        seasonId: { type: [string, "null"] }
+        seasonNumber: { type: [integer, "null"] }
+        episodeNumber: { type: [integer, "null"] }
+        trackNumber: { type: [integer, "null"] }
+        discNumber: { type: [integer, "null"] }
+        albumId: { type: [string, "null"] }
+        album: { type: [string, "null"] }
+        artists: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } }
+        albumArtist: { type: [string, "null"] }
+        image: { type: [string, "null"], description: "/api/v1/library/images/{id}/Primary?tag=… (append &w=)" }
+        backdrop: { type: [string, "null"] }
+        userData: { type: object, properties: { positionSec: { type: integer }, played: { type: boolean }, percent: { type: [number, "null"] }, favorite: { type: boolean }, unplayed: { type: [integer, "null"] } } }
+        childCount: { type: [integer, "null"] }
+        genres: { type: array, items: { type: string } }
+        rating: { type: [number, "null"] }
+        officialRating: { type: [string, "null"] }
+        isFolder: { type: boolean }
+        addedAt: { type: [string, "null"], format: date-time }
+    Streams:
+      type: object
+      properties:
+        video: { type: array, items: { type: object, properties: { index: { type: integer }, title: { type: string }, codec: { type: [string, "null"] }, width: { type: [integer, "null"] }, height: { type: [integer, "null"] } } } }
+        audio: { type: array, items: { type: object, properties: { index: { type: integer }, title: { type: string }, language: { type: [string, "null"] }, codec: { type: [string, "null"] }, channels: { type: [integer, "null"] }, default: { type: boolean } } } }
+        subtitle: { type: array, items: { type: object, properties: { index: { type: integer }, title: { type: string }, language: { type: [string, "null"] }, forced: { type: boolean }, external: { type: boolean }, text: { type: boolean } } } }
+    ItemDetail:
+      allOf:
+        - { $ref: "#/components/schemas/LibraryItem" }
+        - type: object
+          properties:
+            mediaSourceId: { type: [string, "null"] }
+            container: { type: [string, "null"] }
+            sizeBytes: { type: [integer, "null"] }
+            streams: { $ref: "#/components/schemas/Streams" }
+            people: { type: array, items: { type: object, properties: { name: { type: string }, role: { type: [string, "null"] }, kind: { type: [string, "null"] } } } }
+    PlaybackInfo:
+      type: object
+      required: [itemId, playSessionId, mediaSourceId, mode, url, hls]
+      properties:
+        itemId: { type: string }
+        playSessionId: { type: string }
+        mediaSourceId: { type: string }
+        mode: { type: string, enum: [direct, remux, transcode] }
+        url: { type: string, description: "Always /api/v1/stream/…" }
+        hls: { type: boolean }
+        container: { type: [string, "null"] }
+        durationSec: { type: [integer, "null"] }
+        startSec: { type: number }
+        audioIndex: { type: [integer, "null"] }
+        subtitleIndex: { type: integer }
+        streams: { $ref: "#/components/schemas/Streams" }
+        subtitles: { type: array, items: { type: object, properties: { index: { type: integer }, title: { type: string }, language: { type: [string, "null"] }, forced: { type: boolean }, default: { type: boolean }, url: { type: string, description: "/api/v1/subtitles/…vtt" } } } }
+    DiscoverResult:
+      type: object
+      properties:
+        kind: { type: string, enum: [movie, tv, artist, album] }
+        foreignId: { type: string }
+        title: { type: string }
+        year: { type: [integer, "null"] }
+        overview: { type: [string, "null"] }
+        image: { type: [string, "null"], description: "/api/v1/discover/image?u=…" }
+        subtitle: { type: [string, "null"] }
+        status: { type: string, enum: [in-library, downloading, wanted, not-added] }
+    VpnState: { type: object, properties: { on: { type: boolean }, configured: { type: boolean }, healthy: { type: [boolean, "null"] }, publicIp: { type: string }, country: { type: string }, forwardedPort: { type: integer } } }
+    DownloadItem:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string, enum: [qbit, slskd, sonarr, radarr, lidarr] }
+        title: { type: string }
+        kind: { type: string, enum: [movie, tv, music, other] }
+        status: { type: string, enum: [downloading, paused, queued, importing, failed, completed, stalled] }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        sizeBytes: { type: integer }
+        speedBps: { type: integer }
+        etaSec: { type: [integer, "null"] }
+        arr: { type: object, properties: { name: { type: string }, queueId: { type: integer }, itemId: { type: integer } } }
+        error: { type: string }
+    Downloads: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DownloadItem" } }, vpn: { $ref: "#/components/schemas/VpnState" } } }
+    Release:
+      type: object
+      properties: { guid: { type: string }, indexerId: { type: integer }, indexer: { type: [string, "null"] }, title: { type: string }, sizeBytes: { type: [integer, "null"] }, seeders: { type: [integer, "null"] }, leechers: { type: [integer, "null"] }, protocol: { type: [string, "null"] }, quality: { type: [string, "null"] }, ageDays: { type: [integer, "null"] }, approved: { type: boolean }, rejections: { type: array, items: { type: string } }, score: { type: [integer, "null"] } }
+    Drive:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, state: { type: string, enum: [empty, loaded, ripping, transcoding, done, error, unavailable] }, media: { type: string, enum: [cd, dvd, bd, data] }, label: { type: string }, title: { type: string }, progress: { type: number }, armJobId: { type: integer }, updatedAt: { $ref: "#/components/schemas/Millis" } }
+    Discs: { type: object, properties: { drives: { type: array, items: { $ref: "#/components/schemas/Drive" } }, autoArchive: { type: boolean } } }
+    QualityChoice: { type: object, properties: { profileId: { type: [integer, "null"] }, rootFolder: { type: [string, "null"] }, metadataProfileId: { type: [integer, "null"] } } }
+    SourceInput: { type: object, required: [definition], properties: { definition: { type: string }, name: { type: string }, fields: { type: object, additionalProperties: true }, enable: { type: boolean, default: true } } }
