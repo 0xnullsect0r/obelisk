@@ -23,7 +23,7 @@ networks:
   backend:
     name: obelisk_backend
     ipam:
-      config: [{subnet: 172.30.0.0/24}]
+      config: [{subnet: 172.30.0.0/24, ip_range: 172.30.0.128/25}]   # dynamic IPs from .128+; .10 web, .20 gluetun are fixed
 
 services:
   # --- Obelisk ---------------------------------------------------------------------------------
