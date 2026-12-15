@@ -49,6 +49,25 @@ everything works CPU-only (prefer direct-play-friendly 1080p sources).
 Day-to-day operations (add a disk, replace a failed disk, backups, VPN, discs): [docs/RUNBOOK.md](docs/RUNBOOK.md).
 Security model: [docs/SECURITY.md](docs/SECURITY.md).
 
+## Android app
+
+`apps/android` (Kotlin, Compose, Media3; `app/` + `core/`, Lapboard's structure). Pair it from the web:
+Settings → Devices → Pair a device, then scan the QR (or open the `obelisk://pair?...` link) or type the code
+and the instance URL in the app. A revoked device goes back to the pairing screen.
+
+```sh
+cd apps/android
+./gradlew :core:test :app:testDebugUnitTest   # unit tests
+./gradlew :app:assembleDebug                  # app/build/outputs/apk/debug/app-debug.apk
+```
+
+Signed release (Play upload key): put the keystore path and passwords in `apps/android/keystore.properties`
+(git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or export `ANDROID_KEYSTORE_FILE`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; `OBELISK_VERSION` and
+`OBELISK_VERSION_CODE` set the version. Then `./gradlew :app:bundleRelease :app:assembleRelease`. Ari's upload key
+is in Proton Pass ("Obelisk: android upload key"; `keystore_base64` decodes to the `.jks`). Without a key, release
+builds are signed with the debug key.
+
 ## Licence
 
 [Anti-Capitalist Software License v1.4](LICENSE). This is **source-available, not OSI open source**:
