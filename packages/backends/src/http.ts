@@ -53,5 +53,9 @@ export async function call<T = unknown>(
   if (opts.raw) return res as unknown as T;
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") ?? "";
-  return (ct.includes("json") ? await res.json() : await res.text()) as T;
+  if (ct.includes("json")) return (await res.json()) as T;
+  const text = await res.text();
+  // Some backends (gluetun) send JSON as text/plain.
+  if (/^\s*[{[]/.test(text)) { try { return JSON.parse(text) as T; } catch { /* not JSON after all */ } }
+  return text as T;
 }
