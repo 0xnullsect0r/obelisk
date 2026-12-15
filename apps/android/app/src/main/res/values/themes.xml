@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark only (shared brand). Window colour = the brand's ink, so there's no flash before Compose draws. -->
+    <style name="Theme.Obelisk" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#070907</item>
+        <item name="android:statusBarColor">#070907</item>
+        <item name="android:navigationBarColor">#070907</item>
+    </style>
+</resources>
