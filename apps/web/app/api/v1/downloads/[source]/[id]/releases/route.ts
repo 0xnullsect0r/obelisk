@@ -19,7 +19,7 @@ export const GET = route<{ source: string; id: string }>({ auth: "any" }, async 
   else if (params.source === "sonarr") query = season !== null ? { seriesId: id, seasonNumber: Number(season) } : { episodeId: id };
   else if (params.source === "lidarr") query = { albumId: id };
   else throw new HttpError(400, "releases come from radarr, sonarr or lidarr");
-  const list = await arr<Rel[]>(params.source, "GET", "release", { query, timeoutMs: 90000 });
+  const list = await arr<Rel[]>(params.source, "GET", "release", { query, timeoutMs: 240000 });
   return json({
     items: list.map((r) => ({
       guid: r.guid, indexerId: r.indexerId, indexer: r.indexer ?? null, title: r.title, sizeBytes: r.size ?? null, seeders: r.seeders ?? null, leechers: r.leechers ?? null,

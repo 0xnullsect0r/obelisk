@@ -108,6 +108,8 @@ export async function getItem(kind: Kind, foreignId: string): Promise<{ arr: str
     const d = await defaultsFor("radarr");
     const m = await arr<Record<string, unknown> & { id?: number }>("radarr", "GET", "movie/lookup/tmdb", { query: { tmdbId: foreignId } });
     if (m.id) return { arr: "radarr", id: m.id, already: true };
+    const [have] = await arr<{ id: number }[]>("radarr", "GET", "movie", { query: { tmdbId: foreignId } });
+    if (have?.id) return { arr: "radarr", id: have.id, already: true };
     const r = await arr<{ id: number }>("radarr", "POST", "movie", { body: { ...m, qualityProfileId: d.profileId, rootFolderPath: d.rootFolder, monitored: true, minimumAvailability: "released", addOptions: { searchForMovie: true } } });
     return { arr: "radarr", id: r.id };
   }
