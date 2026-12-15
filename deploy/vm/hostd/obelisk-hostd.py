@@ -149,10 +149,11 @@ def beets_asis(path, artist, album, year):
     if isinstance(year, int) and 1000 < year < 3000:
         sets += ["--set", f"year={year}"]
     beet = ["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml"]
-    code, out = run(beet + ["import", "-q", "-A", *sets, real], 3600)
+    # In place first (-C) so the original file names are still there to take titles from; then move.
+    code, out = run(beet + ["import", "-q", "-A", "-C", *sets, real], 3600)
     if code != 0:
         return 500, {"ok": False, "log": out}
-    c, listing = run(beet + ["ls", "-f", "$id\t$path", f"album:{album}", f"albumartist:{artist}"], 300)
+    c, listing = run(beet + ["ls", "-f", "$id\t$path", f"path:{real}"], 300)
     for line in listing.splitlines():
         if "\t" not in line:
             continue
@@ -160,6 +161,7 @@ def beets_asis(path, artist, album, year):
         stem = os.path.splitext(os.path.basename(p))[0]
         title = re.sub(r"^\s*\d{1,3}\s*[-._ ]\s*", "", stem).strip() or stem
         run(beet + ["modify", "-y", "-M", f"id:{item_id}", f"title={title}"], 300)
+    run(beet + ["move", f"album:{album}", f"albumartist:{artist}"], 1800)
     return 200, {"ok": True, "log": out}
 
 
