@@ -70,11 +70,13 @@ export async function vpnState(fresh = false): Promise<VpnState> {
   try { on = (await hostd<{ vpn: boolean }>("GET", "/status")).vpn; } catch { /* hostd down: report off */ }
   let v: VpnState = { on, configured, healthy: null };
   if (on) {
-    try {
-      const ip = await gluetun<{ public_ip: string; country?: string }>("GET", "/v1/publicip/ip");
-      const pf = await gluetun<{ port: number }>("GET", "/v1/portforward").catch(() => ({ port: 0 }));
-      v = { ...v, healthy: !!ip.public_ip, publicIp: ip.public_ip, country: ip.country, forwardedPort: pf.port || undefined };
-    } catch { v.healthy = false; }
+    // gluetun answers before the tunnel is up; health = its VPN status, IP + forwarded port as they arrive.
+    const [st, ip, pf] = await Promise.all([
+      gluetun<{ status: string }>("GET", "/v1/vpn/status").catch(() => null),
+      gluetun<{ public_ip?: string; country?: string }>("GET", "/v1/publicip/ip").catch(() => null),
+      gluetun<{ port?: number }>("GET", "/v1/portforward").catch(() => null),
+    ]);
+    v = { ...v, healthy: st?.status === "running", publicIp: ip?.public_ip || undefined, country: ip?.country || undefined, forwardedPort: pf?.port || undefined };
   }
   vpnCache = { at: Date.now(), v };
   return v;
