@@ -2,7 +2,7 @@
 // differs, returning {changed}. A second run on a provisioned stack must report changed=false everywhere.
 import fs from "node:fs";
 import path from "node:path";
-import { arr, bazarr, call, hostd, jellyfin, jellyfinLogin, jf, qbit, openDb, type ArrName } from "@obelisk/backends";
+import { arr, bazarr, call, getSetting, hostd, jellyfin, jellyfinLogin, jf, qbit, openDb, setSetting, type ArrName } from "@obelisk/backends";
 import { APPDATA, env, hookToken, log, readOr, retry, writeIfChanged } from "./util.ts";
 
 export interface StepResult { step: string; status: "ok" | "error" | "skipped"; changed: boolean; detail?: string }
@@ -150,7 +150,7 @@ function arrSteps(app: "sonarr" | "radarr" | "lidarr"): Record<string, Step> {
     },
     [`${app}.qbittorrent`]: async () => ({ changed: await ensureProvider(app, "downloadclient", "qBittorrent", "QBittorrent", {
       host: "qbittorrent", port: 8080, useSsl: false, username: env("QBIT_USER", "obelisk"), password: env("QBIT_PASSWORD"), [QBIT_CAT_FIELD[app]]: app,
-    }, { protocol: "torrent", priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true }) }),
+    }, { priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true }) }),
     [`${app}.webhook`]: async () => ({ changed: await ensureProvider(app, "notification", "Obelisk", "Webhook", {
       url: WORKER_HOOK(app), method: 1,
     }, { onGrab: true, onDownload: true, onUpgrade: true, onImportComplete: app !== "lidarr" ? undefined : true,
@@ -189,7 +189,7 @@ async function prowlarrQbit() {
   // Prowlarr can grab directly from search too; it needs the same client (category "prowlarr").
   return { changed: await ensureProvider("prowlarr", "downloadclient", "qBittorrent", "QBittorrent", {
     host: "qbittorrent", port: 8080, useSsl: false, username: env("QBIT_USER", "obelisk"), password: env("QBIT_PASSWORD"), category: "prowlarr",
-  }, { protocol: "torrent", priority: 1 }) };
+  }, { priority: 1 }) };
 }
 
 // --- Bazarr: languages + default profile + keyless providers ----------------------------------------------
@@ -251,6 +251,21 @@ async function armConfig() {
   return { changed: a || b };
 }
 
+// Default "Get" profiles: TRaSH 1080p for video (direct-play friendly), Lossless for music (FLAC master).
+// Only fills an unset choice; Settings → Quality overrides stick.
+const PREFERRED: Record<"radarr" | "sonarr" | "lidarr", string[]> = { radarr: ["HD Bluray + WEB"], sonarr: ["WEB-1080p"], lidarr: ["Lossless", "Lossless (FLAC)"] };
+async function qualityDefaults() {
+  const q = getSetting<Record<string, { profileId?: number }>>("quality", {});
+  const set: string[] = [];
+  for (const app of ["radarr", "sonarr", "lidarr"] as const) {
+    if (q[app]?.profileId) continue;
+    const p = (await arr<{ id: number; name: string }[]>(app, "GET", "qualityprofile")).find((x) => PREFERRED[app].includes(x.name));
+    if (p) { q[app] = { ...(q[app] ?? {}), profileId: p.id }; set.push(`${app}=${p.name}`); }
+  }
+  if (set.length) setSetting("quality", q);
+  return { changed: set.length > 0, detail: set.join(", ") || undefined };
+}
+
 // --- runner -------------------------------------------------------------------------------------------
 export function allSteps(): Record<string, Step> {
   return {
@@ -269,6 +284,7 @@ export function allSteps(): Record<string, Step> {
     "bazarr.settings": bazarrSettings,
     "recyclarr.sync": recyclarrSync,
     "arm.config": armConfig,
+    "quality.defaults": qualityDefaults,
   };
 }
 
