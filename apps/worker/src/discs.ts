@@ -178,8 +178,8 @@ export async function resolveReview(id: number, b: { type: string; title: string
     const s = String(Number(b.season ?? 1)).padStart(2, "0"), e = String(Number(b.episode ?? 1)).padStart(2, "0");
     move(r.path, `/data/media/tv/${title}${yr}/Season ${s}/${title} - S${s}E${e}${path.extname(r.path)}`);
   } else if (b.type === "music") {
-    const artist = clean(b.artist ?? "Unknown Artist");
-    move(r.path, `/data/media/music/${artist}/${title}${yr}`);
+    const artist = clean(b.artist ?? "") || "Unknown Artist";
+    await hostd("POST", "/beets/import-asis", { path: r.path, artist, album: title, year: b.year ? Number(b.year) : undefined }, 3_600_000);
   } else throw new Error("bad type");
   openDb().prepare("UPDATE review_items SET status = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), id);
   await refreshLibrary("review");

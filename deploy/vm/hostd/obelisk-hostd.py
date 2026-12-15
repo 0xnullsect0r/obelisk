@@ -11,6 +11,7 @@ Every argument is validated against an allowlist; nothing is passed to a shell.
   POST /arm/rip           {"drive": "drive0"}  start an ARM job for that drive
   POST /eject             {"drive": "drive0"}
   POST /beets/import      {"path": "/data/import/..."}  beet import (quiet, MusicBrainz) on a path
+  POST /beets/import-asis {"path", "artist", "album", "year"}  Review → music: as-is import with owner's names
   POST /recyclarr/sync    TRaSH quality profiles/formats into Sonarr + Radarr
   POST /jellyfin/restart  restart jellyfin (after config changes)
   POST /backup            {"kind": "nightly"|"weekly"}  run the backup script
@@ -135,6 +136,33 @@ def beets_import(path, in_place=False):
     return (200 if code == 0 else 500), {"ok": code == 0, "log": out}
 
 
+def beets_asis(path, artist, album, year):
+    """Review → music: import an unidentified folder as-is with the owner's artist/album/year, then take
+    track titles from the file names (rips and old downloads often carry junk titles)."""
+    real = os.path.realpath(path)
+    if not re.match(r"^/data/(import|review|soulseek/complete|torrents/music)(/|$)", real):
+        return 400, {"error": "path not allowed"}
+    for v in (artist, album):
+        if not isinstance(v, str) or not v.strip() or len(v) > 200:
+            return 400, {"error": "artist and album required"}
+    sets = ["--set", f"artist={artist}", "--set", f"albumartist={artist}", "--set", f"album={album}"]
+    if isinstance(year, int) and 1000 < year < 3000:
+        sets += ["--set", f"year={year}"]
+    beet = ["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml"]
+    code, out = run(beet + ["import", "-q", "-A", *sets, real], 3600)
+    if code != 0:
+        return 500, {"ok": False, "log": out}
+    c, listing = run(beet + ["ls", "-f", "$id\t$path", f"album:{album}", f"albumartist:{artist}"], 300)
+    for line in listing.splitlines():
+        if "\t" not in line:
+            continue
+        item_id, p = line.split("\t", 1)
+        stem = os.path.splitext(os.path.basename(p))[0]
+        title = re.sub(r"^\s*\d{1,3}\s*[-._ ]\s*", "", stem).strip() or stem
+        run(beet + ["modify", "-y", "-M", f"id:{item_id}", f"title={title}"], 300)
+    return 200, {"ok": True, "log": out}
+
+
 def backup(kind):
     if kind not in ("nightly", "weekly"):
         return 400, {"error": "bad kind"}
@@ -184,6 +212,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(*eject(str(b.get("drive"))))
             if self.path == "/beets/import" and isinstance(b.get("path"), str):
                 return self._send(*beets_import(b["path"], b.get("inPlace") is True))
+            if self.path == "/beets/import-asis":
+                return self._send(*beets_asis(b.get("path", ""), b.get("artist"), b.get("album"), b.get("year")))
             if self.path == "/recyclarr/sync":
                 c, o = run(compose("exec", "-T", "recyclarr", "recyclarr", "sync"), 900)
                 return self._send(200 if c == 0 else 500, {"ok": c == 0, "log": o})

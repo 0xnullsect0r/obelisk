@@ -84,12 +84,12 @@ prepare appdata "$APPDATA_DISK" /opt/obelisk/appdata -m 1
 systemctl daemon-reload
 mount -a
 
-# mergerfs pool over the data disks. epmfs keeps a file's links on the branch that holds its parent,
-# so hardlink imports from /data/torrents to /data/media stay on one disk.
+# mergerfs pool over the data disks. A non-path-preserving create policy (mfs) lets mergerfs clone a
+# missing parent dir onto the source branch, so hardlink imports (downloads/import -> media) always work.
 branches="$(for pair in $DATA_DISKS; do printf '/mnt/%s:' "${pair%%=*}"; done)"; branches="${branches%:}"
 mkdir -p /data
 grep -q ' /data fuse.mergerfs ' /etc/fstab || \
-  echo "$branches /data fuse.mergerfs cache.files=partial,dropcacheonclose=true,category.create=epmfs,moveonenospc=true,minfreespace=50G,func.getattr=newest,fsname=mergerfs,nofail 0 0" >> /etc/fstab
+  echo "$branches /data fuse.mergerfs cache.files=partial,dropcacheonclose=true,category.create=mfs,moveonenospc=true,minfreespace=50G,func.getattr=newest,fsname=mergerfs,nofail 0 0" >> /etc/fstab
 systemctl daemon-reload
 mountpoint -q /data || mount /data
 
