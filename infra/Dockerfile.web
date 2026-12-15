@@ -1,0 +1,37 @@
+# obelisk-web (Next.js standalone, node:sqlite; UI + /api/v1 gateway + passkey auth). Build from the repo root:
+#   docker build -f infra/Dockerfile.web -t ghcr.io/0xnullsect0r/obelisk-web:<tag> .
+# The workspace package @obelisk/backends is bundled into the server (transpilePackages), so the
+# runtime image holds only the standalone output.
+ARG NODE_VERSION=24
+
+FROM node:${NODE_VERSION}-trixie-slim AS deps
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/backends/package.json packages/backends/
+COPY apps/worker/package.json apps/worker/
+COPY apps/web/package.json apps/web/
+RUN pnpm install --frozen-lockfile --filter @obelisk/web...
+
+FROM deps AS build
+COPY packages/backends/ packages/backends/
+COPY apps/web/ apps/web/
+RUN pnpm --filter @obelisk/web build
+
+FROM node:${NODE_VERSION}-trixie-slim AS runtime
+ARG OBELISK_VERSION=dev
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
+    OBELISK_VERSION=${OBELISK_VERSION} OBELISK_DB=/appdata/obelisk/obelisk.db \
+    NODE_OPTIONS=--disable-warning=ExperimentalWarning
+RUN groupadd -g 1500 obelisk && useradd -u 1500 -g 1500 -M -d /app -s /usr/sbin/nologin obelisk \
+ && mkdir -p /appdata/obelisk && chown 1500:1500 /appdata/obelisk
+WORKDIR /app
+COPY --from=build --chown=1500:1500 /app/apps/web/.next/standalone ./
+COPY --from=build --chown=1500:1500 /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=1500:1500 /app/apps/web/public ./apps/web/public
+USER 1500:1500
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", "apps/web/server.js"]

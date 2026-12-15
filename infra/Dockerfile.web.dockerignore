@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/.e2e
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+.git
+**/.env
+**/.env.*
+deploy
+apps/android
