@@ -8,23 +8,31 @@
 #   deploy/secrets.sh setup-token           issue a new 30-minute first-run setup token (then push again)
 #   deploy/secrets.sh recovery-codes        issue 10 new recovery codes (Pass keeps codes, .env keeps hashes)
 #
-# Env: PASS_CLI (default pass-cli), VAULT (default Obelisk), TS_IP/TZ for the node (push looks them up),
+# Env: PASS_CLI (default pass-cli), VAULT (default Obelisk), PREFIX (item title prefix), TS_IP/TZ for the node (push looks them up),
 #      WEB_IMAGE / WORKER_IMAGE (default ghcr.io/0xnullsect0r/obelisk-{web,worker}:latest).
 set -euo pipefail
 cd "$(dirname "$0")"
 PASS="${PASS_CLI:-pass-cli}"
 VAULT="${VAULT:-Obelisk}"
+PREFIX="${PREFIX:-}"          # item title prefix, e.g. "Obelisk: " when sharing a vault
 export PROTON_PASS_AGENT_REASON="${PROTON_PASS_AGENT_REASON:-Obelisk deploy secrets}"
 
 rand() { head -c "${1:-32}" /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "${2:-40}"; }
 hex() { head -c "${1:-16}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
-exists() { "$PASS" item view --vault-name "$VAULT" --item-title "$1" >/dev/null 2>&1; }
+# Agent sessions may not view whole items, so look the title up in the item list instead.
+exists() {
+  "$PASS" item list "$VAULT" --filter-state active --output json 2>/dev/null | T="$PREFIX$1" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin); items = d if isinstance(d, list) else d.get("items", [])
+t = os.environ["T"]
+sys.exit(0 if any((i.get("title") or (i.get("content") or {}).get("title")) == t for i in items) else 1)'
+}
 
 # create_item <title> <note> <field=value>... ; fields named *password*, *key*, *secret*, *token* are hidden
 create_item() {
-  local title="$1" note="$2"; shift 2
-  if exists "$title"; then echo "  = $title (exists, kept)"; return 0; fi
+  local name="$1" title="$PREFIX$1" note="$2"; shift 2
+  if exists "$name"; then echo "  = $title (exists, kept)"; return 0; fi
   python3 -c '
 import json, re, sys
 title, note, *kvs = sys.argv[1:]
@@ -39,12 +47,12 @@ print(json.dumps({"title": title, "note": note, "sections": [{"section_name": "O
 }
 
 # Replace one field of an existing item (used for rotations).
-set_field() { "$PASS" item update --vault-name "$VAULT" --item-title "$1" --field "$2=$3" >/dev/null; }
+set_field() { "$PASS" item update --vault-name "$VAULT" --item-title "$PREFIX$1" --field "$2=$3" >/dev/null; }
 
 recovery_pair() {  # prints "codes<TAB>hashes": 10 codes, sha256 hashes comma-joined
   local codes=() hashes=() c i
   for i in $(seq 1 10); do c="$(rand 16 5)-$(rand 16 5)-$(rand 16 5)"; codes+=("${c,,}"); hashes+=("$(printf '%s' "${c,,}" | sha256sum | cut -d' ' -f1)"); done
-  printf '%s\t%s' "$(IFS=' '; echo "${codes[*]}")" "$(IFS=,; echo "${hashes[*]}")"
+  printf '%s\t%s\n' "$(IFS=' '; echo "${codes[*]}")" "$(IFS=,; echo "${hashes[*]}")"
 }
 
 case "${1:-}" in
@@ -79,9 +87,9 @@ case "${1:-}" in
         -e "s|__WEB_IMAGE__|${WEB_IMAGE:-ghcr.io/0xnullsect0r/obelisk-web:latest}|" \
         -e "s|__WORKER_IMAGE__|${WORKER_IMAGE:-ghcr.io/0xnullsect0r/obelisk-worker:latest}|" env.tmpl > "$tmp/env.tmpl"
     # Optional user-supplied items: only referenced when they exist in Pass.
-    exists protonvpn && echo 'PROTONVPN_WIREGUARD_PRIVATE_KEY={{ pass://'"$VAULT"'/protonvpn/wireguard_private_key }}' >> "$tmp/env.tmpl"
-    exists makemkv && echo 'MAKEMKV_KEY={{ pass://'"$VAULT"'/makemkv/key }}' >> "$tmp/env.tmpl"
-    [ "$VAULT" = Obelisk ] || sed -i "s|pass://Obelisk/|pass://$VAULT/|g" "$tmp/env.tmpl"
+    exists protonvpn && echo 'PROTONVPN_WIREGUARD_PRIVATE_KEY={{ pass://Obelisk/protonvpn/wireguard_private_key }}' >> "$tmp/env.tmpl"
+    exists makemkv && echo 'MAKEMKV_KEY={{ pass://Obelisk/makemkv/key }}' >> "$tmp/env.tmpl"
+    sed -i "s|pass://Obelisk/|pass://$VAULT/$PREFIX|g" "$tmp/env.tmpl"
     "$PASS" inject -i "$tmp/env.tmpl" \
       | ssh "$host" 'sudo install -d -m 0750 /opt/obelisk && sudo sh -c "umask 077; cat > /opt/obelisk/.env.new && mv /opt/obelisk/.env.new /opt/obelisk/.env && chown root:root /opt/obelisk/.env && chmod 600 /opt/obelisk/.env"'
     ssh "$host" 'sudo grep -c "=" /opt/obelisk/.env | sed "s/^/.env lines: /"; sudo grep -c "{{" /opt/obelisk/.env | sed "s/^/unresolved refs: /" || true'
