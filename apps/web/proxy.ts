@@ -49,7 +49,8 @@ export function proxy(req: NextRequest) {
   };
   if (PUBLIC_PAGES.has(pathname) || OPEN_FILES.has(pathname)) return pass();
   if (!req.cookies.get("__Host-obelisk")?.value) {
-    return new NextResponse(null, { status: 307, headers: { Location: `/login?${new URLSearchParams({ next: pathname + search })}` } });
+    // The address comes from OBELISK_PUBLIC_URL, never from the request's Host.
+    return NextResponse.redirect(new URL(`/login?${new URLSearchParams({ next: pathname + search })}`, expected), 307);
   }
   return pass();
 }
