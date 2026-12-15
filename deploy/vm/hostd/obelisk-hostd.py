@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""obelisk-hostd: the least-privilege bridge between the Obelisk worker and the VM.
+
+The worker container never gets the docker socket. Instead it talks HTTP over a unix socket
+(/run/obelisk/hostd.sock, root:obelisk 0660) to this daemon, which only knows a fixed set of verbs.
+Every argument is validated against an allowlist; nothing is passed to a shell.
+
+  GET  /status            containers (name, state, health, image), VPN state, disks, snapraid
+  GET  /smart             SMART health per disk
+  POST /vpn               {"on": bool}  apply compose with or without compose.vpn.yaml
+  POST /arm/rip           {"drive": "drive0"}  start an ARM job for that drive
+  POST /eject             {"drive": "drive0"}
+  POST /beets/import      {"path": "/data/import/..."}  beet import (quiet, MusicBrainz) on a path
+  POST /jellyfin/restart  restart jellyfin (after config changes)
+  POST /backup            {"kind": "nightly"|"weekly"}  run the backup script
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import socketserver
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler
+
+ROOT = os.environ.get("OBELISK_ROOT", "/opt/obelisk")
+SOCK = os.environ.get("HOSTD_SOCKET", "/run/obelisk/hostd.sock")
+GID = int(os.environ.get("OBELISK_GID", "1500"))
+VPN_STATE = os.path.join(ROOT, "vpn.state")
+DRIVES = {"drive0": "/dev/obelisk-drive0"}           # stable udev names (deploy/vm/udev)
+ARM_DEVICE = {"drive0": "sr0"}                      # name inside the ARM container
+lock = threading.Lock()
+
+
+def run(args, timeout=600):
+    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    return p.returncode, (p.stdout + p.stderr)[-4000:]
+
+
+def compose(*extra, vpn=None):
+    if vpn is None:
+        vpn = vpn_on()
+    files = ["-f", "compose.yaml"] + (["-f", "compose.vpn.yaml"] if vpn else [])
+    return ["docker", "compose", "--env-file", ".env", *files, *extra]
+
+
+def vpn_on():
+    try:
+        return open(VPN_STATE).read().strip() == "on"
+    except FileNotFoundError:
+        return False
+
+
+def status():
+    code, out = run(compose("ps", "--all", "--format", "json"), 60)
+    containers = []
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            c = json.loads(line)
+            containers.append({k: c.get(k) for k in ("Service", "State", "Health", "Image", "Status")})
+    disks = {}
+    for m in ("/data", "/scratch", "/fast", "/opt/obelisk/appdata", "/"):
+        try:
+            u = shutil.disk_usage(m)
+            disks[m] = {"total": u.total, "used": u.used, "free": u.free}
+        except OSError:
+            pass
+    try:
+        snap = json.load(open("/var/snapraid/obelisk-status.json"))
+    except (OSError, ValueError):
+        snap = {}
+    return {"containers": containers, "vpn": vpn_on(), "disks": disks, "snapraid": snap}
+
+
+def smart():
+    res = {}
+    code, out = run(["lsblk", "-dnJo", "NAME,SERIAL,SIZE,ROTA,TYPE"], 30)
+    for d in json.loads(out).get("blockdevices", []):
+        if d["type"] != "disk":
+            continue
+        c, o = run(["smartctl", "-j", "-H", "-A", f"/dev/{d['name']}"], 60)
+        try:
+            j = json.loads(o)
+        except ValueError:
+            j = {}
+        res[d["serial"] or d["name"]] = {
+            "size": d["size"], "rotational": d["rota"],
+            "passed": (j.get("smart_status") or {}).get("passed"),
+            "temperature": (j.get("temperature") or {}).get("current"),
+            "power_on_hours": (j.get("power_on_time") or {}).get("hours"),
+        }
+    return res
+
+
+def set_vpn(on):
+    with lock:
+        if on and not os.path.exists(os.path.join(ROOT, "compose.vpn.yaml")):
+            return 500, {"error": "compose.vpn.yaml missing"}
+        if on:
+            env = open(os.path.join(ROOT, ".env")).read()
+            if not re.search(r"^PROTONVPN_WIREGUARD_PRIVATE_KEY=\S+", env, re.M):
+                return 409, {"error": "ProtonVPN key not configured"}
+        code, out = run(compose("up", "-d", "--remove-orphans", vpn=on), 900)
+        if code == 0:
+            with open(VPN_STATE, "w") as f:
+                f.write("on" if on else "off")
+        return (200 if code == 0 else 500), {"vpn": on if code == 0 else vpn_on(), "log": out}
+
+
+def arm_rip(drive):
+    if drive not in DRIVES:
+        return 400, {"error": "unknown drive"}
+    # ARM's container entry for a udev event (same thing its own udev rule runs inside the container).
+    code, out = run(["docker", "exec", "-d", "obelisk-arm-1", "/opt/arm/scripts/docker/docker_arm_wrapper.sh",
+                     ARM_DEVICE[drive]], 60)
+    return (200 if code == 0 else 500), {"started": code == 0, "log": out}
+
+
+def eject(drive):
+    if drive not in DRIVES:
+        return 400, {"error": "unknown drive"}
+    code, out = run(["eject", DRIVES[drive]], 60)
+    return (200 if code == 0 else 500), {"ejected": code == 0, "log": out}
+
+
+def beets_import(path):
+    real = os.path.realpath(path)
+    if not re.match(r"^/data/(import|media/music|soulseek/complete|torrents/music)(/|$)", real) or ".." in path:
+        return 400, {"error": "path not allowed"}
+    code, out = run(["docker", "exec", "-u", "1500:1500", "obelisk-beets-1", "beet", "-c", "/config/config.yaml",
+                     "import", "-q", real], 3600)
+    return (200 if code == 0 else 500), {"ok": code == 0, "log": out}
+
+
+def backup(kind):
+    if kind not in ("nightly", "weekly"):
+        return 400, {"error": "bad kind"}
+    script = os.path.join(ROOT, "bin", "obelisk-backup")
+    code, out = run([script, kind], 7200)
+    return (200 if code == 0 else 500), {"ok": code == 0, "log": out}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code, body):
+        b = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _body(self):
+        n = int(self.headers.get("content-length") or 0)
+        if n > 65536:
+            return None
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return None
+
+    def do_GET(self):
+        try:
+            if self.path == "/status":
+                return self._send(200, status())
+            if self.path == "/smart":
+                return self._send(200, smart())
+            self._send(404, {"error": "not found"})
+        except Exception as e:  # noqa: BLE001 - report, don't die
+            self._send(500, {"error": str(e)})
+
+    def do_POST(self):
+        b = self._body()
+        if not isinstance(b, dict):
+            return self._send(400, {"error": "bad json"})
+        try:
+            if self.path == "/vpn" and isinstance(b.get("on"), bool):
+                return self._send(*set_vpn(b["on"]))
+            if self.path == "/arm/rip":
+                return self._send(*arm_rip(str(b.get("drive"))))
+            if self.path == "/eject":
+                return self._send(*eject(str(b.get("drive"))))
+            if self.path == "/beets/import" and isinstance(b.get("path"), str):
+                return self._send(*beets_import(b["path"]))
+            if self.path == "/jellyfin/restart":
+                c, o = run(compose("restart", "jellyfin"), 300)
+                return self._send(200 if c == 0 else 500, {"ok": c == 0})
+            if self.path == "/backup":
+                return self._send(*backup(str(b.get("kind"))))
+            self._send(404, {"error": "not found"})
+        except subprocess.TimeoutExpired:
+            self._send(504, {"error": "timeout"})
+        except Exception as e:  # noqa: BLE001
+            self._send(500, {"error": str(e)})
+
+    def log_message(self, fmt, *args):
+        print("hostd:", self.command, self.path, args[1] if len(args) > 1 else "", flush=True)
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+    def get_request(self):
+        req, _ = super().get_request()
+        return req, ("hostd", 0)
+
+
+def main():
+    os.makedirs(os.path.dirname(SOCK), exist_ok=True)
+    if os.path.exists(SOCK):
+        os.unlink(SOCK)
+    srv = Server(SOCK, Handler)
+    os.chown(SOCK, 0, GID)
+    os.chmod(SOCK, 0o660)
+    os.chown(os.path.dirname(SOCK), 0, GID)
+    os.chmod(os.path.dirname(SOCK), 0o750)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

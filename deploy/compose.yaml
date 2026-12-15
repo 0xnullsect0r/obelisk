@@ -1,0 +1,230 @@
+# Obelisk: the one stack. Only obelisk-web publishes a port (on the tailscale IP); every backend lives on
+# the "backend" network with no published ports. The worker's disc-agent port is bound to 127.0.0.1 for
+# the VM's udev hook. VPN routing for qbittorrent/slskd is an override (compose.vpn.yaml), off by default.
+#
+#   docker compose --env-file .env -f compose.yaml up -d                         (VPN off)
+#   docker compose --env-file .env -f compose.yaml -f compose.vpn.yaml up -d     (VPN on)
+#
+# Paths: APPDATA (/opt/obelisk/appdata), DATA (/data, mergerfs pool), SCRATCH (/scratch), FAST (/fast).
+name: obelisk
+
+x-common: &common
+  restart: unless-stopped
+  networks: [backend]
+  logging: {driver: local, options: {max-size: 10m, max-file: "3"}}
+
+x-ls-env: &ls-env
+  PUID: "1500"
+  PGID: "1500"
+  UMASK: "002"
+  TZ: ${TZ:-Etc/UTC}
+
+networks:
+  backend:
+    name: obelisk_backend
+    ipam:
+      config: [{subnet: 172.30.0.0/24}]
+
+services:
+  # --- Obelisk ---------------------------------------------------------------------------------
+  init:
+    # One-shot: writes config files that must exist before a backend's first start (qBittorrent
+    # password hash, slskd.yml, ARM config, recyclarr.yml). Idempotent.
+    image: ${OBELISK_WORKER_IMAGE:-ghcr.io/0xnullsect0r/obelisk-worker:latest}
+    command: ["preseed"]
+    restart: "no"
+    env_file: .env
+    environment: {OBELISK_APPDATA: /appdata}
+    volumes: ["${APPDATA:-/opt/obelisk/appdata}:/appdata"]
+    networks: [backend]
+
+  obelisk-web:
+    <<: *common
+    image: ${OBELISK_WEB_IMAGE:-ghcr.io/0xnullsect0r/obelisk-web:latest}
+    env_file: .env
+    environment:
+      OBELISK_DB: /appdata/obelisk/obelisk.db
+      WORKER_URL: http://obelisk-worker:8090
+    ports: ["${TS_IP:?set TS_IP to the tailscale IPv4}:8443:3000"]
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/obelisk:/appdata/obelisk
+      - ${SCRATCH:-/scratch}/offline:/scratch/offline
+    networks:
+      backend: {ipv4_address: 172.30.0.10}   # Jellyfin's known proxy
+    depends_on: [obelisk-worker]
+
+  obelisk-worker:
+    <<: *common
+    image: ${OBELISK_WORKER_IMAGE:-ghcr.io/0xnullsect0r/obelisk-worker:latest}
+    command: ["run"]
+    env_file: .env
+    environment:
+      OBELISK_DB: /appdata/obelisk/obelisk.db
+      OBELISK_APPDATA: /appdata
+      HOSTD_SOCKET: /run/obelisk/hostd.sock
+    ports: ["127.0.0.1:8099:8099"]     # disc-agent (udev hook on the VM)
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}:/appdata
+      - ${DATA:-/data}:/data
+      - ${SCRATCH:-/scratch}:/scratch
+      - /run/obelisk:/run/obelisk       # host agent socket (fixed verbs only, see deploy/vm/hostd)
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  # --- Media server ----------------------------------------------------------------------------
+  jellyfin:
+    <<: *common
+    image: jellyfin/jellyfin:10.11.11
+    user: "1500:1500"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      JELLYFIN_CACHE_DIR: /cache
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/jellyfin:/config
+      - ${FAST:-/fast}/jellyfin-cache:/cache
+      - ${FAST:-/fast}/transcode:/transcode
+      - ${DATA:-/data}/media:/data/media:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8096/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # --- *arr --------------------------------------------------------------------------------------
+  sonarr:
+    <<: *common
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls9
+    environment:
+      <<: *ls-env
+      SONARR__AUTH__APIKEY: ${SONARR_API_KEY:?}
+      SONARR__AUTH__METHOD: External
+      SONARR__AUTH__REQUIRED: DisabledForLocalAddresses
+      SONARR__LOG__ANALYTICSENABLED: "False"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/sonarr:/config
+      - ${DATA:-/data}:/data
+
+  radarr:
+    <<: *common
+    image: lscr.io/linuxserver/radarr:7.0.3.10918-ls331
+    environment:
+      <<: *ls-env
+      RADARR__AUTH__APIKEY: ${RADARR_API_KEY:?}
+      RADARR__AUTH__METHOD: External
+      RADARR__AUTH__REQUIRED: DisabledForLocalAddresses
+      RADARR__LOG__ANALYTICSENABLED: "False"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/radarr:/config
+      - ${DATA:-/data}:/data
+
+  lidarr:
+    <<: *common
+    image: lscr.io/linuxserver/lidarr:nightly-4.0.0.5294-ls234   # plugins branch (Tubifarry)
+    environment:
+      <<: *ls-env
+      LIDARR__AUTH__APIKEY: ${LIDARR_API_KEY:?}
+      LIDARR__AUTH__METHOD: External
+      LIDARR__AUTH__REQUIRED: DisabledForLocalAddresses
+      LIDARR__LOG__ANALYTICSENABLED: "False"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/lidarr:/config
+      - ${DATA:-/data}:/data
+
+  prowlarr:
+    <<: *common
+    image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls172
+    environment:
+      <<: *ls-env
+      PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?}
+      PROWLARR__AUTH__METHOD: External
+      PROWLARR__AUTH__REQUIRED: DisabledForLocalAddresses
+      PROWLARR__LOG__ANALYTICSENABLED: "False"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/prowlarr:/config
+
+  bazarr:
+    <<: *common
+    image: lscr.io/linuxserver/bazarr:v1.6.3-ls377
+    environment: *ls-env
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/bazarr:/config
+      - ${DATA:-/data}/media:/data/media
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  recyclarr:
+    <<: *common
+    image: ghcr.io/recyclarr/recyclarr:9.1.0
+    user: "1500:1500"
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      CRON_SCHEDULE: "@daily"
+      SONARR_API_KEY: ${SONARR_API_KEY}
+      RADARR_API_KEY: ${RADARR_API_KEY}
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/recyclarr:/config
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  # --- Download clients (VPN routing via compose.vpn.yaml) ---------------------------------------
+  qbittorrent:
+    <<: *common
+    image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls494
+    environment:
+      <<: *ls-env
+      WEBUI_PORT: "8080"
+      TORRENTING_PORT: "6881"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/qbittorrent:/config
+      - ${DATA:-/data}:/data
+      - ${SCRATCH:-/scratch}/torrents-incomplete:/scratch/torrents-incomplete
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  slskd:
+    <<: *common
+    image: slskd/slskd:0.26.2
+    user: "1500:1500"
+    environment:
+      SLSKD_APP_DIR: /app
+      SLSKD_CONFIG: /app/slskd.yml
+      SLSKD_REMOTE_CONFIGURATION: "false"
+      SLSKD_NO_VERSION_CHECK: "true"
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/slskd:/app
+      - ${DATA:-/data}:/data
+      - ${SCRATCH:-/scratch}/slskd-incomplete:/scratch/slskd-incomplete
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  # --- Music tagging -----------------------------------------------------------------------------
+  beets:
+    <<: *common
+    image: lscr.io/linuxserver/beets:2.15.0-ls365
+    environment: *ls-env
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/beets:/config
+      - ${DATA:-/data}:/data
+    depends_on:
+      init: {condition: service_completed_successfully}
+
+  # --- Disc ripping ------------------------------------------------------------------------------
+  arm:
+    <<: *common
+    image: automaticrippingmachine/automatic-ripping-machine:2.25.0
+    privileged: true            # ARM needs raw SCSI access to the drive (sg) for CDDA + MakeMKV
+    environment:
+      ARM_UID: "1500"
+      ARM_GID: "1500"
+      TZ: ${TZ:-Etc/UTC}
+    devices:
+      - /dev/obelisk-drive0:/dev/sr0
+      - /dev/obelisk-drive0-sg:/dev/sg0
+    volumes:
+      - ${APPDATA:-/opt/obelisk/appdata}/arm/home:/home/arm
+      - ${APPDATA:-/opt/obelisk/appdata}/arm/config:/etc/arm/config
+      - ${SCRATCH:-/scratch}/rips:/home/arm/raw
+      - ${DATA:-/data}/import/cd:/home/arm/music
+      - ${DATA:-/data}/import/dvd:/home/arm/media/completed
+    depends_on:
+      init: {condition: service_completed_successfully}

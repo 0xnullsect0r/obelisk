@@ -1,2 +1,5 @@
 # Apple USB SuperDrive only accepts discs after this vendor "unlock" command (sg3_utils).
 ACTION=="add", KERNEL=="sr[0-9]*", SUBSYSTEMS=="usb", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="1500", RUN+="/usr/bin/sg_raw --cmdset=1 /dev/%k EA 00 00 00 00 00 01"
+# Stable names: the ARM container always gets the SuperDrive as /dev/sr0 + /dev/sg0 via these links.
+KERNEL=="sr[0-9]*", SUBSYSTEMS=="usb", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="1500", SYMLINK+="obelisk-drive0"
+SUBSYSTEM=="scsi_generic", SUBSYSTEMS=="usb", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="1500", SYMLINK+="obelisk-drive0-sg"

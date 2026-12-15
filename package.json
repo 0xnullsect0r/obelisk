@@ -1,0 +1,10 @@
+{
+  "name": "obelisk",
+  "private": true,
+  "packageManager": "pnpm@9.12.3",
+  "engines": {"node": ">=22.18"},
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

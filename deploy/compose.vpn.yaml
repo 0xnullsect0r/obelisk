@@ -1,0 +1,46 @@
+# VPN ON override (Settings → Sources → "Route downloads through VPN"). Applied by the host agent:
+#   docker compose --env-file .env -f compose.yaml -f compose.vpn.yaml up -d
+# qbittorrent and slskd share gluetun's network namespace, so they have no route except the tunnel
+# (gluetun's firewall is the kill switch). gluetun carries their hostnames on the backend network so
+# the arrs and Obelisk keep reaching them at the same names.
+services:
+  gluetun:
+    image: qmcgaw/gluetun:v3.41.3
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun:/dev/net/tun]
+    logging: {driver: local, options: {max-size: 10m, max-file: "3"}}
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      VPN_SERVICE_PROVIDER: protonvpn
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${PROTONVPN_WIREGUARD_PRIVATE_KEY:?ProtonVPN WireGuard key missing from .env}
+      SERVER_COUNTRIES: ${PROTONVPN_COUNTRIES:-Netherlands,Switzerland}
+      PORT_FORWARD_ONLY: "on"
+      VPN_PORT_FORWARDING: "on"
+      # Apply the forwarded port to qBittorrent as soon as gluetun gets it.
+      VPN_PORT_FORWARDING_UP_COMMAND: >-
+        /bin/sh -c 'wget -qO- --retry-connrefused --post-data "json={\"listen_port\":{{PORTS}},\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8080/api/v2/app/setPreferences'
+      FIREWALL_INPUT_PORTS: "8080,5030"      # reach qBittorrent / slskd APIs from the backend network
+      FIREWALL_OUTBOUND_SUBNETS: 172.30.0.0/24
+      HTTP_CONTROL_SERVER_ADDRESS: ":8000"
+      HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE: '{"auth":"apikey","apikey":"${GLUETUN_API_KEY:?}"}'
+      HEALTH_TARGET_ADDRESSES: "cloudflare.com:443"
+    networks:
+      backend:
+        ipv4_address: 172.30.0.20
+        aliases: [qbittorrent, slskd]
+
+  qbittorrent:
+    network_mode: service:gluetun
+    networks: !reset []
+    depends_on:
+      gluetun: {condition: service_healthy}
+      init: {condition: service_completed_successfully}
+
+  slskd:
+    network_mode: service:gluetun
+    networks: !reset []
+    depends_on:
+      gluetun: {condition: service_healthy}
+      init: {condition: service_completed_successfully}

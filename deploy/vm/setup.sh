@@ -140,3 +140,12 @@ install -m 0755 "$(dirname "$0")"/obelisk-disc /usr/local/bin/obelisk-disc
 udevadm control --reload
 
 log "done: $(df -h --output=target,size,avail /data /scratch /fast /opt/obelisk/appdata | tail -n +2 | tr -s ' ' | tr '\n' ';')"
+
+# --- host agent (worker's only path to docker/devices) ---------------------------------------
+install -d -m 0755 /opt/obelisk/bin
+install -m 0755 "$(dirname "$0")"/hostd/obelisk-hostd.py /opt/obelisk/bin/obelisk-hostd.py
+install -m 0644 "$(dirname "$0")"/hostd/obelisk-hostd.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable obelisk-hostd >/dev/null
+systemctl restart obelisk-hostd
+log "hostd: $(systemctl is-active obelisk-hostd)"

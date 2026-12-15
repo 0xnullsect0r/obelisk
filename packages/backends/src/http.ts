@@ -1,0 +1,51 @@
+// Minimal JSON HTTP helper for backend calls. Every call has a timeout; errors carry status + a short
+// body excerpt but never request headers (which hold API keys).
+export class BackendError extends Error {
+  readonly service: string;
+  readonly status: number;
+  constructor(service: string, status: number, message: string) {
+    super(`${service}: ${status} ${message}`);
+    this.service = service;
+    this.status = status;
+  }
+}
+
+export interface Endpoint {
+  service: string;
+  baseUrl: string;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export async function call<T = unknown>(
+  ep: Endpoint,
+  method: string,
+  path: string,
+  opts: { query?: Record<string, string | number | boolean | undefined>; body?: unknown; form?: Record<string, string>; raw?: boolean; timeoutMs?: number } = {},
+): Promise<T> {
+  const url = new URL(path.replace(/^\//, ""), ep.baseUrl.endsWith("/") ? ep.baseUrl : ep.baseUrl + "/");
+  for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
+  const headers: Record<string, string> = { accept: "application/json", ...ep.headers };
+  let body: BodyInit | undefined;
+  if (opts.form) {
+    body = new URLSearchParams(opts.form);
+    headers["content-type"] = "application/x-www-form-urlencoded";
+  } else if (opts.body !== undefined) {
+    body = JSON.stringify(opts.body);
+    headers["content-type"] = "application/json";
+  }
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(opts.timeoutMs ?? ep.timeoutMs ?? 15000) });
+  } catch (e) {
+    throw new BackendError(ep.service, 0, (e as Error).name === "TimeoutError" ? "timeout" : "unreachable");
+  }
+  if (!res.ok) {
+    const text = (await res.text().catch(() => "")).slice(0, 300);
+    throw new BackendError(ep.service, res.status, text || res.statusText);
+  }
+  if (opts.raw) return res as unknown as T;
+  if (res.status === 204) return undefined as T;
+  const ct = res.headers.get("content-type") ?? "";
+  return (ct.includes("json") ? await res.json() : await res.text()) as T;
+}
