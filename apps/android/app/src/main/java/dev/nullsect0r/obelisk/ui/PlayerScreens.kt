@@ -158,7 +158,11 @@ fun VideoScreen(item: LibraryItem?, itemId: String, onBack: () -> Unit) {
         val a = ctx as? Activity
         a?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         a?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val bars = a?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         onDispose {
+            bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             a?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             a?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             PlayerConnection.controller.value?.pause()

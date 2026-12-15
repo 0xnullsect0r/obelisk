@@ -31,7 +31,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -89,10 +92,11 @@ class MainActivity : ComponentActivity() {
 /** Items handed from a list to the video screen (so it can show the title before the server answers). */
 object NavItems { val map = mutableMapOf<String, LibraryItem>() }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun Root(openRoute: MutableStateFlow<String?>) {
     val session by Graph.session.collectAsState()
-    Box(Modifier.fillMaxSize().background(Ob.c.bg)) {
+    Box(Modifier.fillMaxSize().background(Ob.c.bg).semantics { testTagsAsResourceId = true }) {
         if (session == null) PairScreen() else Shell(openRoute)
     }
 }
@@ -151,8 +155,12 @@ private fun Shell(openRoute: MutableStateFlow<String?>) {
 
 private fun androidx.navigation.NavDestination.hierarchy() = generateSequence(this) { it.parent }.map { it.route }
 
-private fun tab(nav: NavHostController, r: String) = nav.navigate(r) {
-    popUpTo(nav.graph.startDestinationId) { saveState = true }
-    launchSingleTop = true
-    restoreState = true
+/** A tab: back to its root when it's already in the stack, else switch (keeping each tab's own stack). */
+private fun tab(nav: NavHostController, r: String) {
+    if (nav.popBackStack(r, inclusive = false)) return
+    nav.navigate(r) {
+        popUpTo(nav.graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
 }

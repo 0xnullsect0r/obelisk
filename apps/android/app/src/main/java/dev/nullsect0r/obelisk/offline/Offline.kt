@@ -134,9 +134,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 val job = api.queueOffline(id, e.profile)
                 e = e.copy(jobId = job, state = OfflineEntry.PREPARING, error = null).also { dao.put(it) }
             }
+            var jobSize: Long? = null
             while (true) {
                 val j = api.offlineJob(e.jobId!!)
-                if (j.ready) break
+                if (j.ready) { jobSize = j.sizeBytes; break }
                 if (j.failed) {
                     // Expired (cache pruned) or failed: ask again once from scratch.
                     dao.put(e.copy(jobId = null, state = OfflineEntry.FAILED, error = "Server job ${j.status}"))
@@ -155,7 +156,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 if (!r.isSuccessful) throw ApiException(r.code, "file HTTP ${r.code}")
                 if (r.code == 200) { have = 0 }
                 val len = r.body!!.contentLength()
-                val total = if (len >= 0) have + len else null
+                // The gateway may stream without Content-Length; the job knows the size.
+                val total = if (len >= 0) have + len else jobSize
                 val cap = Graph.prefs.storageCapGb.toLong() * 1_000_000_000L
                 if (total != null && !OfflinePlan.fits(dao.usedBytes(), total, cap)) {
                     dao.put(e.copy(state = OfflineEntry.FAILED, error = "Over the offline storage cap"))

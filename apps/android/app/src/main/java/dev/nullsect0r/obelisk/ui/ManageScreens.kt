@@ -99,7 +99,7 @@ fun DiscoverScreen(onBack: () -> Unit) {
                 else LazyColumn {
                     items(list, key = { it.kind + it.foreignId }) { d ->
                         val status = got[d.kind + d.foreignId] ?: d.status
-                        ListRow(d.title, listOfNotNull(d.year?.toString(), d.subtitle, d.kind).joinToString(" · "),
+                        ListRow(d.title, listOfNotNull(d.year?.toString(), d.subtitle?.takeIf { it.isNotBlank() }, d.kind).joinToString(" · "),
                             leading = { Art(d.image, d.title, Modifier.width(48.dp), if (d.kind == "movie" || d.kind == "tv") 2f / 3f else 1f) },
                             trailing = {
                                 if (status == "not-added") SecondaryButton("Get") {
