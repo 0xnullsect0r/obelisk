@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 export const APPDATA = process.env.OBELISK_APPDATA ?? "/appdata";
-export const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
+export const log = (...a: unknown[]) => console.error(new Date().toISOString(), ...a);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const env = (k: string, d = ""): string => process.env[k] ?? d;
 

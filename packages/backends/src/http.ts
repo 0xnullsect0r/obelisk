@@ -3,10 +3,13 @@
 export class BackendError extends Error {
   readonly service: string;
   readonly status: number;
-  constructor(service: string, status: number, message: string) {
+  /** Untruncated response body (may hold structured validation errors). Never includes request headers. */
+  readonly body: string;
+  constructor(service: string, status: number, message: string, body = "") {
     super(`${service}: ${status} ${message}`);
     this.service = service;
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -43,8 +46,9 @@ export async function call<T = unknown>(
     throw new BackendError(ep.service, 0, (e as Error).name === "TimeoutError" ? "timeout" : "unreachable");
   }
   if (!res.ok) {
-    const text = (await res.text().catch(() => "")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-    throw new BackendError(ep.service, res.status, text || res.statusText);
+    const raw = (await res.text().catch(() => "")).slice(0, 65536);
+    const text = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    throw new BackendError(ep.service, res.status, text || res.statusText, raw);
   }
   if (opts.raw) return res as unknown as T;
   if (res.status === 204) return undefined as T;
