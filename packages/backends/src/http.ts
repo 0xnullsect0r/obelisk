@@ -21,14 +21,16 @@ export async function call<T = unknown>(
   ep: Endpoint,
   method: string,
   path: string,
-  opts: { query?: Record<string, string | number | boolean | undefined>; body?: unknown; form?: Record<string, string>; raw?: boolean; timeoutMs?: number } = {},
+  opts: { query?: Record<string, string | number | boolean | undefined>; body?: unknown; form?: Record<string, string | string[]>; raw?: boolean; timeoutMs?: number } = {},
 ): Promise<T> {
   const url = new URL(path.replace(/^\//, ""), ep.baseUrl.endsWith("/") ? ep.baseUrl : ep.baseUrl + "/");
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
   const headers: Record<string, string> = { accept: "application/json", ...ep.headers };
   let body: BodyInit | undefined;
   if (opts.form) {
-    body = new URLSearchParams(opts.form);
+    const f = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts.form)) for (const x of Array.isArray(v) ? v : [v]) f.append(k, x);
+    body = f;
     headers["content-type"] = "application/x-www-form-urlencoded";
   } else if (opts.body !== undefined) {
     body = JSON.stringify(opts.body);

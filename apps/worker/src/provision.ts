@@ -111,9 +111,10 @@ function fieldsDiffer(p: Provider, values: Record<string, unknown>): boolean {
 }
 /** Ensure a provider (downloadclient/notification/applications/...) named `name` exists with those field values. */
 async function ensureProvider(app: ArrName, kind: string, name: string, implementation: string, values: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  extra = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined));
   const existing = (await arr<Provider[]>(app, "GET", kind)).find((p) => p.name === name);
   if (existing) {
-    const extraDiff = Object.entries(extra).some(([k, v]) => JSON.stringify(existing[k]) !== JSON.stringify(v));
+    const extraDiff = Object.entries(extra).some(([k, v]) => k in existing && JSON.stringify(existing[k]) !== JSON.stringify(v));
     if (!fieldsDiffer(existing, values) && !extraDiff) return false;
     await arr(app, "PUT", `${kind}/${existing.id}`, { body: { ...setFields(existing, values), ...extra }, query: { forceSave: true } });
     return true;
@@ -197,14 +198,15 @@ async function bazarrSettings() {
   const profiles = await bazarr<unknown[]>("GET", "system/languages/profiles");
   const g = s.general ?? {};
   const providers = ["embeddedsubtitles", "podnapisi", "gestdown"];
-  const ok = profiles.length > 0 && g.serie_default_enabled && g.movie_default_enabled && providers.every((p) => (g.enabled_providers ?? []).includes(p));
+  const enabled: string[] = (g.enabled_providers ?? []).flatMap((p: string) => (p.startsWith("[") ? JSON.parse(p) : [p]));
+  const ok = profiles.length > 0 && g.serie_default_enabled && g.movie_default_enabled && providers.every((p) => enabled.includes(p)) && enabled.length === (g.enabled_providers ?? []).length;
   if (ok) return { changed: false };
-  const form: Record<string, string> = {
-    "languages-enabled": JSON.stringify(["en"]),
+  const form: Record<string, string | string[]> = {
+    "languages-enabled": ["en"],
     "languages-profiles": JSON.stringify([{ profileId: 1, name: "English", items: [{ id: 1, language: "en", hi: "False", forced: "False", audio_exclude: "False" }], cutoff: null, mustContain: [], mustNotContain: [], originalFormat: false }]),
     "settings-general-serie_default_enabled": "true", "settings-general-serie_default_profile": "1",
     "settings-general-movie_default_enabled": "true", "settings-general-movie_default_profile": "1",
-    "settings-general-enabled_providers": JSON.stringify(providers),
+    "settings-general-enabled_providers": providers,
   };
   await bazarr("POST", "system/settings", { form });
   return { changed: true };

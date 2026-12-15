@@ -70,6 +70,7 @@ case "${1:-}" in
     create_item soulseek "Soulseek network account (created on first login)" "username=obelisk-$(rand 8 6 | tr 'A-Z' 'a-z')" "password=$(rand 32 24)"
     create_item arm "Automatic Ripping Machine UI (internal only)" "username=admin" "password=$(rand 32 32)"
     create_item gluetun "gluetun control server API key (internal only)" "api_key=$(rand 32 40)"
+    create_item recyclarr "Recyclarr server API key (internal only)" "api_key=$(rand 32 40)"
     ;;
   setup-token)
     set_field obelisk setup_token "$(rand 32 32)"; set_field obelisk setup_token_issued "$(date +%s)"

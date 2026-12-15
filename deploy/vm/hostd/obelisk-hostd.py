@@ -185,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/beets/import" and isinstance(b.get("path"), str):
                 return self._send(*beets_import(b["path"], b.get("inPlace") is True))
             if self.path == "/recyclarr/sync":
-                c, o = run(compose("run", "--rm", "--no-deps", "recyclarr"), 900)
+                c, o = run(compose("exec", "-T", "recyclarr", "recyclarr", "sync"), 900)
                 return self._send(200 if c == 0 else 500, {"ok": c == 0, "log": o})
             if self.path == "/jellyfin/restart":
                 c, o = run(compose("restart", "jellyfin"), 300)
