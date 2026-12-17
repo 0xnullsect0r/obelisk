@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: hand the watch a Set up watch payload from adb (see DebugPairReceiver). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DebugPairReceiver" android:exported="true" />
+    </application>
+</manifest>

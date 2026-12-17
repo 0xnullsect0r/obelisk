@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tile picker preview: the Obelisk mark over a play button. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="192dp" android:height="192dp" android:viewportWidth="192" android:viewportHeight="192">
+    <path android:fillColor="#FF070907" android:pathData="M96,0a96,96 0 1,0 0.1,0z" />
+    <group android:translateX="42" android:translateY="10">
+        <path android:fillColor="#F07AB8" android:pathData="M44.183,46.3 L68.383,46.3 L59.5,32Z" />
+        <path android:fillColor="#D9469A" android:pathData="M43.193,50.7 L56.392,50.7 L50.7,76 L37.5,76Z" />
+        <path android:fillColor="#E2DAC2" android:pathData="M60.793,50.7 L67.393,50.7 L61.7,76 L55.1,76Z" />
+    </group>
+    <path android:fillColor="#FFD9469A" android:pathData="M96,104a28,28 0 1,0 0.1,0z" />
+    <path android:fillColor="#FF070907" android:pathData="M88,120v24l20,-12z" />
+</vector>

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Obelisk"
-include(":app", ":core")
+include(":app", ":core", ":wear")

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the Obelisk mark (monochrome layer) cropped to its bounds. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="46" android:viewportHeight="46">
+    <group android:translateX="-30" android:translateY="-31">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M44.183,46.3 L68.383,46.3 L59.5,32Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M43.193,50.7 L56.392,50.7 L50.7,76 L37.5,76Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M60.793,50.7 L67.393,50.7 L61.7,76 L55.1,76Z" />
+    </group>
+</vector>

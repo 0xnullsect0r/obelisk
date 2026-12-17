@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Obelisk</string>
+    <string name="tile_label">Obelisk</string>
+    <string name="complication_label">Obelisk now playing</string>
+</resources>
