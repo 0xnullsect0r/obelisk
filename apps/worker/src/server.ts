@@ -7,6 +7,7 @@ import * as discs from "./discs.ts";
 import { subscribe } from "./events.ts";
 import { enqueueOffline, offlineJob } from "./offline.ts";
 import { provision } from "./provision.ts";
+import { checkUpdates, lastUpdates } from "./updates.ts";
 import { env, hookToken, log, safeEqual } from "./util.ts";
 
 type Handler = (m: RegExpMatchArray, body: any, req: http.IncomingMessage, res: http.ServerResponse) => Promise<unknown>;
@@ -30,7 +31,7 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 route("GET", /^\/status$/, async () => {
   const [h, vpn] = await Promise.all([hostd<any>("GET", "/status").catch((e) => ({ error: e.message })), vpnState()]);
   const steps = openDb().prepare("SELECT step, status, detail, changed, at FROM provision_steps ORDER BY rowid").all();
-  return { provision: steps, services: h.containers ?? [], disks: h.disks ?? {}, snapraid: h.snapraid ?? {}, vpn, version: OBELISK_VERSION };
+  return { provision: steps, services: h.containers ?? [], disks: h.disks ?? {}, snapraid: h.snapraid ?? {}, backups: h.backups ?? {}, vpn, updates: lastUpdates(), version: OBELISK_VERSION };
 });
 route("GET", /^\/downloads$/, async () => ({ items: await downloads(), vpn: await vpnState() }));
 route("POST", /^\/downloads\/(qbit|slskd|radarr|sonarr|lidarr)\/([^/]+)\/(pause|resume|remove|retry)$/, async (m) => { await downloadAction(m[1], decodeURIComponent(m[2]), m[3]); return { ok: true }; });
@@ -59,6 +60,7 @@ route("POST", /^\/backups\/run$/, async (_m, b) => {
     .catch((e) => db.prepare("UPDATE jobs SET status='failed', error=?, finished_at=? WHERE id=?").run(String(e.message).slice(0, 300), Date.now(), id));
   return { id };
 });
+route("POST", /^\/updates\/check$/, async () => ({ updates: await checkUpdates() }));
 route("POST", /^\/provision\/run$/, async () => ({ steps: await provision() }));
 route("POST", /^\/offline$/, async (_m, b) => { try { return { jobId: enqueueOffline(String(b.itemId), String(b.profile)) }; } catch (e) { throw new HttpError(400, (e as Error).message); } });
 route("GET", /^\/offline\/(\d+)$/, async (m) => { const j = offlineJob(Number(m[1])); if (!j) throw new HttpError(404, "not found"); return j; });

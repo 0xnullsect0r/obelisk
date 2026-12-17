@@ -8,6 +8,7 @@ import { downloads, syncForwardedPort, vpnState } from "./downloads.ts";
 import { pollArm, postProcess } from "./discs.ts";
 import { scanImports } from "./imports.ts";
 import { resumeOffline } from "./offline.ts";
+import { checkUpdates } from "./updates.ts";
 import { hostd } from "@obelisk/backends";
 import { log } from "./util.ts";
 
@@ -26,6 +27,8 @@ async function run() {
   every(3_000, async () => { if (clientCount()) emit("downloads", { items: await downloads(), vpn: await vpnState() }); });
   every(5_000, pollArm);
   every(30_000, syncForwardedPort);
+  setTimeout(() => void checkUpdates().catch((e) => log("update check", e.message)), 120_000);
+  every(12 * 3_600_000, checkUpdates);
   every(60_000, scanImports);
   every(300_000, postProcess);
   every(30_000, async () => { if (clientCount()) emit("health", { services: (await hostd<{ containers: unknown[] }>("GET", "/status")).containers }); });

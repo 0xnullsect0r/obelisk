@@ -277,7 +277,7 @@ export function Backups() {
 }
 
 /* ---------------------------------------------------------------- Services */
-interface Svc { name: string; state: string | null; health: string | null; image: string | null; status: string | null }
+interface Svc { name: string; state: string | null; health: string | null; image: string | null; status: string | null; update: string | null }
 interface Step { step: string; status: string; detail: string | null; changed: number; at: number }
 
 export function Services() {
@@ -297,7 +297,7 @@ export function Services() {
               <tr key={c.name}>
                 <td>{c.name}</td>
                 <td><span className={`chip ${c.state === "running" && c.health !== "unhealthy" ? "chip-ok" : "chip-danger"}`}>{c.health ? `${c.state} · ${c.health}` : c.state}</span></td>
-                <td className="font-mono text-xs">{c.image}</td>
+                <td className="font-mono text-xs">{c.image}{c.update ? <span className="badge ml-2" title="A newer tag exists. Update deliberately: see the runbook.">update: {c.update}</span> : null}</td>
               </tr>
             ))}
           </tbody>
