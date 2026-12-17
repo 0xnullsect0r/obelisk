@@ -17,6 +17,7 @@ qm set 120 --scsi5 /dev/disk/by-id/ata-OCZ-AGILITY3_OCZ-3F122Y756BNWO7X2,backup=
 qm set 120 --scsi6 /dev/disk/by-id/ata-OCZ-AGILITY3_OCZ-4DJ4M042C5KK87S2,backup=0,ssd=1,discard=on,serial=OCZ-4DJ4M042C5KK87S2  # /fast
 qm set 120 --usb0 host=05ac:1500                                               # Apple SuperDrive
 qm set 120 --ide2 local-lvm:cloudinit --boot order=scsi0 --ciuser aric --sshkeys <keys> --ipconfig0 ip=dhcp
+# after first boot: qm set 120 --delete ide2 (then shutdown + start) so the SuperDrive is /dev/sr0 everywhere
 ```
 
 Backups on the host: Proxmox job `obelisk-weekly` (Sun 02:30, VM 120 to `sda`, keep 4; media disks are

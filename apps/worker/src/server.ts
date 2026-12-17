@@ -50,7 +50,7 @@ route("GET", /^\/discs\/history$/, async () => ({ items: discs.history() }));
 route("GET", /^\/review$/, async () => ({ items: discs.reviewItems() }));
 route("POST", /^\/review\/(\d+)$/, async (m, b) => { await discs.resolveReview(Number(m[1]), b); return { ok: true }; });
 route("GET", /^\/smart$/, async () => hostd("GET", "/smart"));
-route("GET", /^\/backups$/, async () => ({ runs: openDb().prepare("SELECT id, status, input, error, created_at AS createdAt, finished_at AS finishedAt FROM jobs WHERE kind = 'backup' ORDER BY id DESC LIMIT 20").all() }));
+route("GET", /^\/backups$/, async () => ({ scheduled: ((await hostd<{ backups?: unknown }>("GET", "/status").catch(() => ({}))) as { backups?: unknown }).backups ?? {}, runs: openDb().prepare("SELECT id, status, input, error, created_at AS createdAt, finished_at AS finishedAt FROM jobs WHERE kind = 'backup' ORDER BY id DESC LIMIT 20").all() }));
 route("POST", /^\/backups\/run$/, async (_m, b) => {
   const kind = b.kind === "weekly" ? "weekly" : "nightly";
   const db = openDb();

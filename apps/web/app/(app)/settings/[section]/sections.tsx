@@ -276,18 +276,24 @@ export function Security() {
 interface Run { id: number; status: string; input: string | null; error: string | null; createdAt: number; finishedAt: number | null }
 
 export function Backups() {
-  const b = useApi<{ runs: Run[] }>("/settings/backups");
+  const b = useApi<{ runs: Run[]; scheduled?: Record<string, { result: string; detail: string; at: string }> }>("/settings/backups");
   const a = useAction();
   return (
     <div>
       <ErrorNote error={b.error ?? a.err} />
-      <p className="reading text-sm text-paper">Nightly: appdata (configs and databases) with restic. Weekly: a vzdump of the VM. Media is protected by SnapRAID, not by backups.</p>
+      <p className="reading text-sm text-paper">Nightly 03:15: app data (configs and database copies) with restic. Weekly (Sat): the music library with restic, plus a repository check. Sundays the R420 also takes a vzdump of the whole VM. Both restic sets are copied off-site daily. Downloaded films and shows are protected by SnapRAID, not by backups.</p>
       <div className="actions my-4">
         <button className="btn btn-primary" disabled={a.busy} onClick={() => a.run(async () => { await api("/settings/backups", { body: { kind: "nightly" } }); await b.reload(); })}>Run nightly backup now</button>
         <button className="btn btn-secondary" disabled={a.busy} onClick={() => a.run(async () => { await api("/settings/backups", { body: { kind: "weekly" } }); await b.reload(); })}>Run weekly backup now</button>
       </div>
+      {b.data?.scheduled && Object.keys(b.data.scheduled).length ? (
+        <table className="dtable mb-6">
+          <thead><tr><th>Scheduled</th><th>Result</th><th>Last run</th></tr></thead>
+          <tbody>{Object.entries(b.data.scheduled).map(([k, v]) => <tr key={k}><td>{k}</td><td><span className={`chip ${v.result === "ok" ? "chip-ok" : "chip-danger"}`}>{v.result}</span><div className="font-mono text-xs">{v.detail}</div></td><td>{ago(Date.parse(v.at))}</td></tr>)}</tbody>
+        </table>
+      ) : null}
       {b.loading ? <Loading /> : null}
-      {b.data && !b.data.runs.length ? <Empty title="No backups yet">The first nightly run shows up here.</Empty> : null}
+      {b.data && !b.data.runs.length ? <Empty title="No manual runs yet">Runs started with the buttons above show up here.</Empty> : null}
       {b.data?.runs.length ? (
         <table className="dtable">
           <thead><tr><th>Kind</th><th>Status</th><th>Started</th><th>Finished</th></tr></thead>

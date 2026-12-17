@@ -175,7 +175,7 @@ import:
   log: /config/import.log
 plugins: musicbrainz fetchart embedart replaygain scrub info web
 web:
-  host: 127.0.0.1           # the image always runs `beet web`; keep it loopback-only (nothing uses it)
+  host: 127.0.0.1           # the image always runs "beet web"; keep it loopback-only (nothing uses it)
 paths:
   default: $albumartist/$album%aunique{}/$disc$track $title
   singleton: $artist/Singles/$title
