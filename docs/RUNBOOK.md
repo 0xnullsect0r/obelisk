@@ -84,3 +84,15 @@ lost phone in the same list; its token stops working on the next request.
 ## Rollback
 NPM: delete the `obelisk.nullsect0r.dev` host or restore its tarball (`deploy/npm`). Node: `qm stop 120
 && qm destroy 120` (see `deploy/host`). Website: revert the tenant commit in aricummings.com and redeploy.
+
+## Android releases
+Bump `OBELISK_VERSION_CODE` (and the version name), build the signed bundle (`apps/android/README` or the
+Android section of the README: the upload key is in Pass as "Obelisk: android upload key"), then
+`PLAY_SA_JSON="$(…the Play service-account JSON from Pass…)" node apps/android/store/play.mjs upload app-release.aab internal "notes"`
+(internal testers get it at once; `alpha` is the closed test and goes through Google's review). Attach the
+signed APK to the matching GitHub release.
+
+## Music metadata
+Lidarr's metadata server has had outages (2025). Tubifarry adds Deezer/Last.fm metadata providers (Lidarr →
+Settings → Metadata, reachable through an SSH tunnel) as a fallback; if outages recur, switch Lidarr to a
+community metadata mirror the same way. Soularr is the fallback if Tubifarry itself breaks.
