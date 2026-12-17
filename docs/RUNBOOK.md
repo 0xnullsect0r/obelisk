@@ -11,7 +11,9 @@ transcodes). Ari never needs a backend UI; for break-glass use `ssh obelisk` and
 
 | Task | How |
 |---|---|
-| Update after a push to `main` | `ssh obelisk 'sudo bash -s' < deploy/tools/update-node.sh` |
+| Release + deploy (normal) | `git tag vX.Y.Z && git push origin vX.Y.Z` (CI publishes `ghcr.io/0xnullsect0r/obelisk-{web,worker}:vX.Y.Z`), then `WEB_IMAGE=ghcr.io/0xnullsect0r/obelisk-web:vX.Y.Z WORKER_IMAGE=ghcr.io/0xnullsect0r/obelisk-worker:vX.Y.Z deploy/secrets.sh push obelisk` and `ssh obelisk 'sudo bash -s' < deploy/tools/update-node.sh` (switches the node's checkout to the same tag and pulls the images) |
+| Try main before a release | push the images as `…:dev` in `.env` (same `secrets.sh push` with `:dev`), then `update-node.sh` builds both images on the node from main |
+| Roll back | push the previous tag's images and run `update-node.sh` again |
 | Health + acceptance checks | `ssh obelisk 'sudo bash -s' < deploy/tools/check-stack.sh` (provisioner idempotent, only :8443 on the tailnet IP, egress) |
 | VPN test | `ssh obelisk 'sudo bash -s' < deploy/tools/check-vpn.sh` (on → ProtonVPN IP + forwarded port, kill switch, off) |
 | Re-run provisioning | Settings → Services → Re-run, or `docker compose exec obelisk-worker node src/main.ts provision` |
