@@ -9,7 +9,7 @@ import { crossOrigin } from "@/lib/csrf";
  * - app pages without a session cookie go to /login (the (app) layout checks the session in the DB).
  */
 const PUBLIC_PAGES = new Set(["/login", "/setup"]);
-const OPEN_FILES = new Set(["/favicon.ico", "/icon.svg", "/manifest.webmanifest"]);
+const OPEN_FILES = new Set(["/favicon.ico", "/icon.svg", "/manifest.webmanifest", "/.well-known/assetlinks.json"]);
 
 function csp(nonce: string): string {
   const dev = process.env.NODE_ENV !== "production";

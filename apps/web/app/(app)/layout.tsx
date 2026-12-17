@@ -1,4 +1,5 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { isAppUserAgent } from "@/lib/android";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
@@ -11,5 +12,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (passkeyCount() === 0) redirect("/setup");
     redirect("/login");
   }
-  return <Shell>{children}</Shell>;
+  return <Shell embedded={isAppUserAgent((await headers()).get("user-agent"))}>{children}</Shell>;
 }

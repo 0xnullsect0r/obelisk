@@ -24,12 +24,13 @@ export function Mark() {
   );
 }
 
-export function Shell({ children }: { children: ReactNode }) {
+/** `embedded`: inside the Android app's WebView, which has its own top bar and navigation. */
+export function Shell({ children, embedded = false }: { children: ReactNode; embedded?: boolean }) {
   const path = usePathname();
   const current = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`) || (href === "/library" && path.startsWith("/item/")));
   return (
     <MusicProvider>
-      <header className="site-header">
+      {embedded ? null : <header className="site-header">
         <div className="wrap site-header__inner">
           <Link href="/" className="site-header__name" aria-label="Obelisk home">
             <Mark />
@@ -46,8 +47,8 @@ export function Shell({ children }: { children: ReactNode }) {
             Search
           </Link>
         </div>
-      </header>
-      <main className="app-main wrap">{children}</main>
+      </header>}
+      <main className={`app-main wrap${embedded ? " app-main--embedded" : ""}`}>{children}</main>
     </MusicProvider>
   );
 }

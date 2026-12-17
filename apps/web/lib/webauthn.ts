@@ -10,6 +10,7 @@ import {
 import { all, one, run } from "./db";
 import { randomToken } from "./crypto";
 import { publicOrigin, rpId } from "./config";
+import { androidOrigins } from "./android";
 
 /**
  * Passkeys for the one owner (@simplewebauthn/server, as in Lapboard). Discoverable credentials,
@@ -93,7 +94,8 @@ export async function finishLogin(challenge: string, response: AuthenticationRes
     const v = await verifyAuthenticationResponse({
       response,
       expectedChallenge: challenge,
-      expectedOrigin: publicOrigin(),
+      // The Android app's WebView may run the ceremony through Credential Manager under the app's origin.
+      expectedOrigin: [publicOrigin(), ...androidOrigins()],
       expectedRPID: rpId(),
       requireUserVerification: true,
       credential: { id: row.id, publicKey: new Uint8Array(row.public_key), counter: row.counter, transports: row.transports ? (row.transports.split(",") as never) : undefined },

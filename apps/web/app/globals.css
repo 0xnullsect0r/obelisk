@@ -114,3 +114,6 @@ dialog { background: var(--ink); color: var(--bone); border: var(--border) solid
 @media (min-width: 768px) {
   .app-main { padding-bottom: 112px; }
 }
+
+/* Inside the Android app's WebView: no site header or bottom bar (the app has its own). */
+.app-main.app-main--embedded { padding-top: 12px; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
