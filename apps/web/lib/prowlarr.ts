@@ -111,6 +111,10 @@ export async function submitIndexer<T>(path: "indexer" | "indexer/test", definit
     r = await post<T>(path, await buildIndexer(definition, name, values, enable, true), true);
   }
   if (!r.ok && via) r = { ok: false, errors: r.errors.map(explainFlareSolverrError) };
+  if (!r.ok) {
+    const label = name?.trim() || definition;
+    r = { ok: false, errors: r.errors.map((e) => (/should be unique/i.test(e) ? `There is already a source named “${label}”. Remove it first or pick another name.` : e)) };
+  }
   return { ...r, flaresolverr: via };
 }
 
