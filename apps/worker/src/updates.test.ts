@@ -12,6 +12,7 @@ test("parseImage handles Docker Hub, library, lscr and ghcr", () => {
 test("newestTag only compares tags of the same shape", () => {
   const tags = ["4.0.20.3014-ls9", "4.0.21.3100-ls12", "4.0.21.3100", "latest", "develop-5.0.0.1-ls1", "4.0.20.3014-ls10"];
   assert.equal(newestTag("4.0.20.3014-ls9", tags), "4.0.21.3100-ls12");
+  assert.equal(newestTag("4.0.20.3014-ls9", ["4.0.20.3014-ls329", "4.0.20.3014-ls9"]), null, "ls counter alone is not an update");
   assert.equal(newestTag("v3.41.3", ["v3.41.3", "v3.42.0", "v4.0.0-rc1", "latest"]), "v3.42.0");
   assert.equal(newestTag("10.11.11", ["10.11.11", "10.11.9"]), null);
   assert.equal(newestTag("latest", ["1.0"]), null);

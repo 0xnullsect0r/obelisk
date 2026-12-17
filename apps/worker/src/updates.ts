@@ -34,8 +34,10 @@ export function newestTag(current: string, tags: string[]): string | null {
   if (!/\d/.test(current) || /^(latest|nightly|stable|dev|lts)$/.test(current)) return null;
   const shape = SHAPE(current);
   const same = tags.filter((t) => SHAPE(t) === shape && !/(develop|nightly|beta|rc|alpha)/i.test(t) === !/(develop|nightly|beta|rc|alpha)/i.test(current));
-  const best = same.sort(cmp).pop();
-  return best && cmp(best, current) > 0 ? best : null;
+  // linuxserver's "-lsN" is a packaging build counter (it has been reset in the past): only an app-version bump counts.
+  const app = (t: string) => t.replace(/-ls\d+$/, "");
+  const best = same.sort((a, b) => cmp(app(a), app(b)) || cmp(a, b)).pop();
+  return best && cmp(app(best), app(current)) > 0 ? best : null;
 }
 
 async function registryToken(registry: string, repo: string, www: string | null): Promise<string | null> {
