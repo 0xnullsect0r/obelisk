@@ -466,6 +466,14 @@ paths:
       security: [{ session: [] }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [on], properties: { on: { type: boolean } } } } } }
       responses: { "200": { description: New state, content: { application/json: { schema: { $ref: "#/components/schemas/VpnState" } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /settings/streaming:
+    get:
+      summary: Streaming bitrate cap (every stream crosses the home uplink)
+      responses: { "200": { description: "{maxBitrate, default} in bit/s" } }
+    put:
+      summary: Set the streaming cap (owner only)
+      requestBody: { content: { application/json: { schema: { type: object, required: [maxBitrate], properties: { maxBitrate: { type: integer, minimum: 1000000, maximum: 200000000 } } } } } }
+      responses: { "200": { description: ok }, "403": { description: device token } }
   /settings/quality:
     get:
       tags: [settings]

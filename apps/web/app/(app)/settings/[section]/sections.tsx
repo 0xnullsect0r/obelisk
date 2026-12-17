@@ -26,6 +26,27 @@ function useAction() {
 interface ArrQ { available: boolean; profiles?: { id: number; name: string }[]; rootFolders?: { path: string; freeBytes: number | null }[]; metadataProfiles?: { id: number; name: string }[] | null; chosen?: { profileId: number | null; rootFolder: string | null; metadataProfileId: number | null } }
 const ARR_LABEL = { radarr: "Films (Radarr)", sonarr: "Shows (Sonarr)", lidarr: "Music (Lidarr)" } as const;
 
+function StreamingCap() {
+  const s = useApi<{ maxBitrate: number; default: number }>("/settings/streaming");
+  const [mbps, setMbps] = useState<string>("");
+  const a = useAction();
+  useEffect(() => { if (s.data) setMbps(String(s.data.maxBitrate / 1_000_000)); }, [s.data]);
+  return (
+    <fieldset className="fieldset grid gap-3">
+      <legend className="h3 mb-2">Streaming</legend>
+      <p className="reading text-sm text-paper">Streams leave home through the uplink, so higher-bitrate files are transcoded down to this cap (default {s.data ? s.data.default / 1_000_000 : 12} Mbit/s).</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="field">
+          <span className="field__label">Max bitrate (Mbit/s)</span>
+          <input className="field-input w-28" type="number" min={1} max={200} step={1} value={mbps} onChange={(e) => setMbps(e.target.value)} />
+        </label>
+        <button type="button" className="btn btn-secondary" disabled={a.busy || !mbps} onClick={() => void a.run(async () => { await api("/settings/streaming", { method: "PUT", body: { maxBitrate: Math.round(Number(mbps) * 1_000_000) } }); await s.reload(); })}>{a.busy ? "Saving…" : "Save cap"}</button>
+      </div>
+      <ErrorNote error={s.error ?? a.err} />
+    </fieldset>
+  );
+}
+
 export function Quality() {
   const q = useApi<Record<keyof typeof ARR_LABEL, ArrQ>>("/settings/quality");
   const [sel, setSel] = useState<Record<string, { profileId?: number; rootFolder?: string; metadataProfileId?: number }>>({});
@@ -36,6 +57,7 @@ export function Quality() {
   }, [q.data]);
   return (
     <form className="grid gap-6" onSubmit={(e) => { e.preventDefault(); void a.run(async () => { await api("/settings/quality", { method: "PUT", body: sel }); setSaved(true); }); }}>
+      <StreamingCap />
       <p className="reading text-sm text-paper">What Get uses when it adds something. Profiles come from Recyclarr&apos;s TRaSH sync (1080p WEB, favouring direct play).</p>
       <ErrorNote error={q.error ?? a.err} />
       {q.loading ? <Loading /> : null}

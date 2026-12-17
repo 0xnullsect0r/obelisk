@@ -3,6 +3,9 @@
  * (MediaSource/canPlayType checks in the player). Preference order: direct play → remux (stream copy
  * into HLS) → transcode to H.264/AAC HLS. MKV/AVI are never direct-played in a browser. Pure.
  */
+/** Home uplink measured 2026-12-16 at ~15–22 Mbit/s; 12 Mbit/s leaves room for everything else. */
+export const DEFAULT_MAX_BITRATE = 12_000_000;
+
 export interface Caps {
   video: string[]; // h264 hevc vp9 av1
   audio: string[]; // aac mp3 opus flac vorbis ac3 eac3 alac

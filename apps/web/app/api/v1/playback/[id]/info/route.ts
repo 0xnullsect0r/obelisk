@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { body, HttpError, json, route } from "@/lib/api";
 import { jf, mapStreams, ownerId, ticksToSec, type JfItem, type JfMediaSource } from "@/lib/jellyfin";
-import { deviceProfile, playMode } from "@/lib/profile";
+import { DEFAULT_MAX_BITRATE, deviceProfile, playMode } from "@/lib/profile";
+import { getSetting } from "@obelisk/backends";
 import { STREAM_PREFIX, stripSecrets } from "@/lib/hls";
 
 const Body = z.object({
@@ -29,7 +30,9 @@ export const POST = route<{ id: string }>({ auth: "any" }, async ({ req, params 
   const userId = await ownerId();
   const item = await jf<JfItem>("GET", `/Items/${params.id}`, { query: { userId } });
   const isAudio = item.Type === "Audio";
-  const profile = deviceProfile({ ...b.caps, maxBitrate: b.maxBitrate });
+  // Every stream crosses the home uplink, so the owner's cap (Settings → Quality) bounds what a client may ask for.
+  const cap = getSetting<number>("playback.maxBitrate", DEFAULT_MAX_BITRATE);
+  const profile = deviceProfile({ ...b.caps, maxBitrate: Math.min(b.maxBitrate ?? cap, cap) });
   const info = await jf<{ MediaSources: JfMediaSource[]; PlaySessionId?: string; ErrorCode?: string }>("POST", `/Items/${params.id}/PlaybackInfo`, {
     query: { userId },
     body: {
