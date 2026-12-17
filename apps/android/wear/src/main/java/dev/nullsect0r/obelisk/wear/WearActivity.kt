@@ -221,7 +221,7 @@ object WatchPlayer {
 
     /** The tile's "Play a download": every downloaded track, shuffled. */
     fun playDownloads(): Boolean {
-        val all = Downloads.groups(WatchGraph.downloads.items.value).flatMap { it.playable }
+        val all = Downloads.groups(WatchGraph.collections.items.value, WatchGraph.downloads.items.value).flatMap { it.playable }.distinctBy { it.itemId }
         if (all.isEmpty()) return false
         play(all.map(MediaItems::download), shuffle = true)
         return true
@@ -438,7 +438,8 @@ private fun Field(value: String, onChange: (String) -> Unit, placeholder: String
 private fun HomeScreen(go: (String) -> Unit) {
     val ui = rememberPlayerUi()
     val downloads by WatchGraph.downloads.items.collectAsState()
-    val groups = remember(downloads) { Downloads.groups(downloads) }
+    val cols by WatchGraph.collections.items.collectAsState()
+    val groups = remember(downloads, cols) { Downloads.groups(cols, downloads) }
     ListScreen {
         item { Header("Obelisk", Ob.bright) }
         ui.item?.let { mi ->
@@ -502,7 +503,8 @@ private fun CollectionScreen(id: String, onPlay: () -> Unit) {
     val view = LocalView.current
     val data = load(id) { WatchGraph.requireApi().let { api -> api.item(id) to api.children(id).items.filter { it.isAudio } } }
     val downloads by WatchGraph.downloads.items.collectAsState()
-    val group = remember(downloads, id) { Downloads.groups(downloads).firstOrNull { it.id == id } }
+    val cols by WatchGraph.collections.items.collectAsState()
+    val group = remember(downloads, cols, id) { Downloads.groups(cols, downloads).firstOrNull { it.id == id } }
     var msg by remember { mutableStateOf<String?>(null) }
     val item = data.value?.first
     val tracks = data.value?.second
@@ -535,7 +537,7 @@ private fun CollectionScreen(id: String, onPlay: () -> Unit) {
                         scope.launch { msg = try { val n = DownloadQueue.download(ctx, item); view.confirm(); if (n == 0) "Already on the watch" else "Downloading $n tracks" } catch (e: Exception) { describe(e) } }
                     },
                     modifier = Modifier.fillMaxWidth(), icon = { Ico(R.drawable.ic_download, null) }, label = { Text("Download to watch") },
-                    secondaryLabel = { Text(WatchGraph.prefs.profile.let { if (it == "original") "Original files" else if (it == "music-opus") "Opus 128k" else "AAC 192k" }, color = Ob.label) },
+                    secondaryLabel = { Text(WatchGraph.prefs.profile.let { if (it == "original") "Original files" else if (it == "music-aac") "AAC 192k" else "Opus 128k" }, color = Ob.label) },
                 )
                 g.complete -> FilledTonalButton(onClick = {}, modifier = Modifier.fillMaxWidth(), icon = { Ico(R.drawable.ic_download, null, tint = Ob.ok) },
                     label = { Text("On the watch") }, secondaryLabel = { Text(Downloads.status(g), color = Ob.label) })
@@ -568,7 +570,8 @@ private fun CollectionScreen(id: String, onPlay: () -> Unit) {
 @Composable
 private fun DownloadsScreen(go: (String) -> Unit) {
     val downloads by WatchGraph.downloads.items.collectAsState()
-    val groups = remember(downloads) { Downloads.groups(downloads) }
+    val cols by WatchGraph.collections.items.collectAsState()
+    val groups = remember(downloads, cols) { Downloads.groups(cols, downloads) }
     val v by WatchGraph.prefs.version.collectAsState()
     val cap = remember(v) { WatchGraph.prefs.capMb }
     ListScreen {
@@ -588,7 +591,8 @@ private fun DownloadsScreen(go: (String) -> Unit) {
 private fun DownloadGroupScreen(gid: String, onPlay: () -> Unit, onGone: () -> Unit) {
     val ctx = LocalContext.current
     val downloads by WatchGraph.downloads.items.collectAsState()
-    val g = remember(downloads, gid) { Downloads.groups(downloads).firstOrNull { it.id == gid } }
+    val cols by WatchGraph.collections.items.collectAsState()
+    val g = remember(downloads, cols, gid) { Downloads.groups(cols, downloads).firstOrNull { it.id == gid } }
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(g == null) { if (g == null) onGone() }
     if (g == null) return
@@ -775,7 +779,8 @@ private fun QueueScreen() {
     var sel by remember { mutableStateOf<Int?>(null) }
     val p = c
     val count = ui.count
-    val items = remember(ui.count, ui.index, ui.item, ui.shuffle) { (0 until count).mapNotNull { i -> p?.getMediaItemAt(i) } }
+    // Read on every player event (ui changes then), so a move or removal shows at once.
+    val items = (0 until count).mapNotNull { i -> p?.getMediaItemAt(i) }
     ListScreen {
         item { Header("Queue") }
         if (items.isEmpty()) item { Note("The queue is empty.", Ob.label) }
@@ -820,10 +825,10 @@ private fun SettingsScreen() {
                 label = { Text("Storage cap") }, secondaryLabel = { Text(remember(v) { capLabel(prefs.capMb) }, color = Ob.bright) })
         }
         item {
-            val order = listOf("music-aac", "music-opus", "original")
+            val order = listOf("music-opus", "music-aac", "original")
             FilledTonalButton(onClick = { prefs.profile = order[(order.indexOf(prefs.profile) + 1) % order.size]; prefs.changed() }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Download quality") },
-                secondaryLabel = { Text(remember(v) { when (prefs.profile) { "music-opus" -> "Opus 128k (smallest)"; "original" -> "Original files"; else -> "AAC 192k" } }, color = Ob.bright) })
+                secondaryLabel = { Text(remember(v) { when (prefs.profile) { "music-aac" -> "AAC 192k (no seeking)"; "original" -> "Original files"; else -> "Opus 128k" } }, color = Ob.bright) })
         }
         item {
             SwitchButton(checked = remember(v) { prefs.wifiOnly }, onCheckedChange = { prefs.wifiOnly = it; prefs.changed(); DownloadQueue.requeueUnfinished(ctx) }, modifier = Modifier.fillMaxWidth(),

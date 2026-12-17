@@ -41,11 +41,13 @@ object DownloadQueue {
     /** A finished local file for [itemId], or null. */
     fun localFile(itemId: String): File? = entry(itemId)?.takeIf { it.done }?.file?.let(::File)?.takeIf { it.exists() }
 
-    /** Queues every track of [group] (album or playlist); returns how many were queued. */
+    /** Records [group] (album or playlist) and queues its tracks not yet on the watch; returns how many were queued. */
     suspend fun download(ctx: Context, group: LibraryItem): Int {
         val api = WatchGraph.requireApi()
         val tracks = api.children(group.id).items.filter { it.isAudio }
-        val plan = Downloads.plan(group, tracks, store.items.value, WatchGraph.prefs.profile, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        WatchGraph.collections.update { l -> l.filter { it.id != group.id } + Downloads.collection(group, tracks, now) }
+        val plan = Downloads.plan(group, tracks, store.items.value, WatchGraph.prefs.profile, now)
         for (e in plan) {
             entry(e.itemId)?.let { removeFiles(it) }
             put(e)
@@ -72,14 +74,16 @@ object DownloadQueue {
     }
 
     fun retry(ctx: Context, groupId: String) {
-        store.items.value.filter { it.groupId == groupId && it.failed }.forEach { patch(it.copy(state = DownloadEntry.QUEUED, error = null, jobId = null)); enqueue(ctx, it.itemId) }
+        val ids = WatchGraph.collections.items.value.firstOrNull { it.id == groupId }?.trackIds?.toSet()
+        store.items.value.filter { (if (ids != null) it.itemId in ids else it.groupId == groupId) && it.failed }.forEach { patch(it.copy(state = DownloadEntry.QUEUED, error = null, jobId = null)); enqueue(ctx, it.itemId) }
     }
 
+    /** Removes an album or playlist; tracks no other downloaded collection holds are deleted. */
     fun removeGroup(ctx: Context, groupId: String) {
+        val ids = Downloads.toDelete(groupId, WatchGraph.collections.items.value, store.items.value)
+        WatchGraph.collections.update { l -> l.filter { it.id != groupId } }
         val wm = WorkManager.getInstance(ctx)
-        val gone = store.items.value.filter { it.groupId == groupId }
-        gone.forEach { wm.cancelUniqueWork("dl-${it.itemId}"); removeFiles(it) }
-        val ids = gone.map { it.itemId }.toSet()
+        store.items.value.filter { it.itemId in ids }.forEach { wm.cancelUniqueWork("dl-${it.itemId}"); removeFiles(it) }
         store.update { l -> l.filter { it.itemId !in ids } }
     }
 

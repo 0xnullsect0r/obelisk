@@ -66,14 +66,59 @@ data class DownloadGroup(
     val complete get() = tracks.isNotEmpty() && done == tracks.size
     /** 0..1 over the whole group (a track in flight counts with its own progress). */
     val progress get() = if (tracks.isEmpty()) 0.0 else tracks.sumOf { if (it.done) 1.0 else if (it.state == DownloadEntry.DOWNLOADING) it.progress.coerceIn(0.0, 1.0) else 0.0 } / tracks.size
-    val playable get() = tracks.filter { it.done }.sortedBy { it.sortIndex }
+    /** In the collection's order (album: disc/track; playlist: its own). */
+    val playable get() = tracks.filter { it.done }
     val art get() = tracks.firstNotNullOfOrNull { it.art }
 }
 
+/**
+ * An album or playlist downloaded to the watch: which tracks it holds, in order. Tracks are stored
+ * once ([DownloadEntry], one file each), so a track in both an album and a playlist downloads once
+ * and stays until the last collection holding it is removed.
+ */
+@Serializable
+data class Collection(
+    val id: String,
+    val name: String,
+    val type: String = "album",
+    val artist: String? = null,
+    val image: String? = null,
+    val trackIds: List<String> = emptyList(),
+    val addedAt: Long = 0,
+)
+
 object Downloads {
-    fun groups(entries: List<DownloadEntry>): List<DownloadGroup> = entries.groupBy { it.groupId }
-        .map { (id, l) -> DownloadGroup(id, l.first().groupName, l.first().groupType, l.first().groupArtist, l.sortedBy { it.sortIndex }) }
-        .sortedByDescending { g -> g.tracks.maxOf { it.addedAt } }
+    /**
+     * The Downloads list: every collection with its tracks in order, newest first. Entries that no
+     * collection lists (should not happen) are shown under the group they were downloaded with.
+     */
+    fun groups(collections: List<Collection>, entries: List<DownloadEntry>): List<DownloadGroup> {
+        val byId = entries.associateBy { it.itemId }
+        val listed = collections.flatMap { it.trackIds }.toSet()
+        val fromCollections = collections.sortedByDescending { it.addedAt }.map { c ->
+            DownloadGroup(c.id, c.name, c.type, c.artist, c.trackIds.mapNotNull { byId[it] })
+        }
+        val loose = entries.filter { it.itemId !in listed }.groupBy { it.groupId }
+            .map { (id, l) -> DownloadGroup(id, l.first().groupName, l.first().groupType, l.first().groupArtist, l.sortedBy { it.sortIndex }) }
+        return fromCollections + loose
+    }
+
+    /** The collection record for "Download to watch" on [group] with its [tracks] (audio only, in order). */
+    fun collection(group: LibraryItem, tracks: List<LibraryItem>, now: Long) = Collection(
+        id = group.id, name = group.name, type = group.type, artist = group.artistLine, image = group.image,
+        trackIds = tracks.filter { it.isAudio }.map { it.id }, addedAt = now,
+    )
+
+    /**
+     * Removing the collection [groupId]: the track ids to delete. Only its own tracks (or, for a group
+     * without a record, the entries downloaded with it), and only those no other collection holds.
+     */
+    fun toDelete(groupId: String, collections: List<Collection>, entries: List<DownloadEntry>): Set<String> {
+        val own = collections.firstOrNull { it.id == groupId }?.trackIds?.toSet() ?: emptySet()
+        val candidates = own + entries.filter { it.groupId == groupId && collections.none { c -> it.itemId in c.trackIds } }.map { it.itemId }
+        val heldElsewhere = collections.filter { it.id != groupId }.flatMap { it.trackIds }.toSet()
+        return candidates.filter { it !in heldElsewhere }.toSet()
+    }
 
     fun usedBytes(entries: List<DownloadEntry>): Long = entries.sumOf { if (it.done) it.bytes else (it.bytes.coerceAtLeast(0)) }
 
@@ -191,13 +236,18 @@ object Queue {
 
 object Volume {
     /**
-     * Crown → volume steps: rotary pixels accumulate until one step's worth ([pxPerStep]); returns
-     * the steps to apply now and the remainder to keep.
+     * Crown → volume steps: rotary pixels accumulate until one step's worth ([pxPerStep]); at most one
+     * step per crown event (a fast flick must not jump from silent to full). Returns the steps to apply
+     * now and the remainder to keep.
      */
     fun steps(accumulated: Float, delta: Float, pxPerStep: Float = 48f): Pair<Int, Float> {
         val total = accumulated + delta
         val n = (total / pxPerStep).toInt()
-        return n to (total - n * pxPerStep)
+        return when {
+            n > 0 -> 1 to 0f
+            n < 0 -> -1 to 0f
+            else -> 0 to total
+        }
     }
 }
 

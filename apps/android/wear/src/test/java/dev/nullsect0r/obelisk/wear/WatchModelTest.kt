@@ -41,13 +41,12 @@ class WatchModelTest {
             DownloadEntry(itemId = "2", groupId = "g", groupName = "G", name = "b", sortIndex = 1, state = DownloadEntry.DOWNLOADING, progress = 0.5, bytes = 500, addedAt = 1),
             DownloadEntry(itemId = "3", groupId = "h", groupName = "H", name = "c", state = DownloadEntry.FAILED, addedAt = 9),
         )
-        val gs = Downloads.groups(e)
-        assertEquals(listOf("h", "g"), gs.map { it.id })                      // newest first
-        val g = gs[1]
+        val gs = Downloads.groups(emptyList(), e)                             // loose entries: by the group they came with
+        val g = gs.first { it.id == "g" }
         assertEquals(listOf("2", "1"), g.tracks.map { it.itemId })            // track order
         assertEquals(0.75, g.progress, 1e-9)
         assertEquals("Downloading 1 of 2", Downloads.status(g))
-        assertEquals("1 failed · 0 of 1", Downloads.status(gs[0]))
+        assertEquals("1 failed · 0 of 1", Downloads.status(gs.first { it.id == "h" }))
         assertEquals(listOf("1"), g.playable.map { it.itemId })
         assertEquals(2_000_500, Downloads.usedBytes(e))
         val doneG = DownloadGroup("x", "X", "album", null, listOf(e[0]))
@@ -97,7 +96,32 @@ class WatchModelTest {
         assertEquals(0, Queue.moveTarget(1, -1, 3)); assertNull(Queue.moveTarget(0, -1, 3)); assertNull(Queue.moveTarget(2, 1, 3)); assertNull(Queue.moveTarget(5, 1, 3))
         assertEquals("3 / 12", Queue.position(2, 12)); assertEquals("", Queue.position(0, 0))
         assertEquals(0 to 30f, Volume.steps(0f, 30f))
-        assertEquals(1 to 12f, Volume.steps(30f, 30f))
-        assertEquals(-2 to -4f, Volume.steps(0f, -100f))
+        assertEquals(1 to 0f, Volume.steps(30f, 30f))
+        assertEquals(-1 to 0f, Volume.steps(0f, -100f))                      // one step per event, however fast
+        assertEquals(1 to 0f, Volume.steps(0f, 5000f))
+    }
+
+    @Test fun aTrackSharedByAnAlbumAndAPlaylistIsStoredOnceAndKeptWhileHeld() {
+        val tracks = listOf(track("t1", 1), track("t2", 2))
+        val albumC = Downloads.collection(album, tracks, now = 1)
+        val pl = LibraryItem(id = "p1", type = "playlist", name = "Mix")
+        val plTracks = listOf(track("t9", 9), track("t2", 2))
+        val plC = Downloads.collection(pl, plTracks, now = 2)
+        val entries = Downloads.plan(album, tracks, emptyList(), "music-aac", 1).map { it.copy(state = DownloadEntry.DONE, file = "/f/" + it.itemId, bytes = 10) }
+        // The playlist only needs t9: t2 is already there.
+        val more = Downloads.plan(pl, plTracks, entries, "music-aac", 2)
+        assertEquals(listOf("t9"), more.map { it.itemId })
+        val all = entries + more.map { it.copy(state = DownloadEntry.DONE, file = "/f/t9", bytes = 10) }
+        val groups = Downloads.groups(listOf(albumC, plC), all)
+        assertEquals(listOf("p1", "a1"), groups.map { it.id })                // newest first
+        assertEquals(listOf("t9", "t2"), groups[0].playable.map { it.itemId }) // the playlist's own order, shared track included
+        assertTrue(groups[0].complete)
+        // Removing the album keeps t2 (the playlist holds it) and deletes t1.
+        assertEquals(setOf("t1"), Downloads.toDelete("a1", listOf(albumC, plC), all))
+        assertEquals(setOf("t9"), Downloads.toDelete("p1", listOf(albumC, plC), all))
+        assertEquals(setOf("t2", "t9"), Downloads.toDelete("p1", listOf(plC), all))
+        // A group without a record only takes its own entries, never another album's.
+        val loose = DownloadEntry(itemId = "x", groupId = "old", groupName = "Old", name = "x", state = DownloadEntry.DONE, file = "/x")
+        assertEquals(setOf("x"), Downloads.toDelete("old", listOf(plC), all + loose))
     }
 }

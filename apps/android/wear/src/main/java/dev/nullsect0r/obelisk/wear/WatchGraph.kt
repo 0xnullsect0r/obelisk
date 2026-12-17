@@ -80,8 +80,11 @@ class Prefs(context: Context) {
     var chargingOnly: Boolean get() = p.getBoolean("chargingOnly", false); set(v) = p.edit().putBoolean("chargingOnly", v).apply()
     /** Storage cap for downloads in MB; 0 = no cap. */
     var capMb: Int get() = p.getInt("capMb", 2000); set(v) = p.edit().putInt("capMb", v).apply()
-    /** Download quality: music-aac (default), music-opus or original. */
-    var profile: String get() = p.getString("profile", "music-aac")!!; set(v) = p.edit().putString("profile", v).apply()
+    /**
+     * Download quality: music-opus (default: Ogg Opus 128k, small and seekable), music-aac or original.
+     * The server's AAC copies are fragmented MP4 without a seek index, so they can't be seeked.
+     */
+    var profile: String get() = p.getString("profile", "music-opus")!!; set(v) = p.edit().putString("profile", v).apply()
     /** Play on the watch speaker when no headphones are connected. */
     var useSpeaker: Boolean get() = p.getBoolean("useSpeaker", true); set(v) = p.edit().putBoolean("useSpeaker", v).apply()
     /** Stream at most ~256 kbit/s (the server transcodes bigger files). */
@@ -121,6 +124,7 @@ object WatchGraph {
     lateinit var tokens: TokenStore; private set
     lateinit var prefs: Prefs; private set
     lateinit var downloads: JsonStore<DownloadEntry>; private set
+    lateinit var collections: JsonStore<Collection>; private set
     lateinit var recents: JsonStore<Recent>; private set
     lateinit var positions: JsonStore<Position>; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -167,6 +171,7 @@ object WatchGraph {
         tokens = TokenStore(a)
         prefs = Prefs(a)
         downloads = JsonStore(File(a.filesDir, "downloads.json"), ListSerializer(DownloadEntry.serializer()))
+        collections = JsonStore(File(a.filesDir, "collections.json"), ListSerializer(Collection.serializer()))
         recents = JsonStore(File(a.filesDir, "recents.json"), ListSerializer(Recent.serializer()))
         positions = JsonStore(File(a.filesDir, "positions.json"), ListSerializer(Position.serializer()))
         _session.value = tokens.load()
