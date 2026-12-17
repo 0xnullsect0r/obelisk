@@ -98,7 +98,7 @@ for pair in $DATA_DISKS; do
   b="/mnt/${pair%%=*}"
   mkdir -p "$b"/{torrents/{movies,tv,music,incomplete-done},soulseek/{complete,incomplete},usenet,import/{cd,dvd,music,movies,tv},media/{movies,tv,music},review}
 done
-mkdir -p /scratch/{torrents-incomplete,slskd-incomplete,rips,transcode,offline} /fast/{jellyfin-cache,transcode}
+mkdir -p /scratch/{torrents-incomplete,slskd-incomplete,rips/transcode,transcode,offline} /fast/{jellyfin-cache,transcode}
 mkdir -p /opt/obelisk/appdata
 # One unprivileged owner for all media + app data (linuxserver PUID/PGID).
 getent group obelisk >/dev/null || groupadd -g 1500 obelisk

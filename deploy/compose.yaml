@@ -250,5 +250,11 @@ services:
       - ${SCRATCH:-/scratch}/rips:/home/arm/raw
       - ${DATA:-/data}/import/cd:/home/arm/music
       - ${DATA:-/data}/import/dvd:/home/arm/media/completed
+    # ARM's own check also wants its in-container udevd, which can't run with the VM's udev db mounted read-only.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://$$(hostname):8080 >/dev/null && makemkvcon | grep -q www.makemkv.com/developers && HandBrakeCLI --version >/dev/null 2>&1 && abcde -v >/dev/null 2>&1"]
+      interval: 5m
+      timeout: 30s
+      start_period: 2m
     depends_on:
       init: {condition: service_completed_successfully}
