@@ -8,9 +8,9 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Set by CI from the release tag (v1.2.3 -> 1.2.3, code 10203).
-val appVersion = System.getenv("OBELISK_VERSION") ?: "0.1.0"
-val appVersionCode = (System.getenv("OBELISK_VERSION_CODE") ?: "1").toInt()
+// Set by CI from the release tag (v1.2.3 -> 1.2.3, code 10203); else gradle.properties (shared with :wear).
+val appVersion = System.getenv("OBELISK_VERSION")?.takeIf { it.isNotEmpty() } ?: providers.gradleProperty("obelisk.version").get()
+val appVersionCode = (System.getenv("OBELISK_VERSION_CODE")?.takeIf { it.isNotEmpty() } ?: providers.gradleProperty("obelisk.versionCode").get()).toInt()
 
 // The upload key comes from the environment (CI) or from apps/android/keystore.properties (local,
 // git-ignored; see README "Android"). Without either, release builds are signed with the debug key
@@ -93,6 +93,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
+    // Settings → Set up watch: hands the watch its own device token over the Wearable Data Layer.
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
 
     val room = "2.8.4"
     implementation("androidx.room:room-runtime:$room")

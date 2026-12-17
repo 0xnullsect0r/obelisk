@@ -18,6 +18,9 @@ val ObeliskJson = Json {
 @Serializable data class Health(val ok: Boolean = false, val version: String = "")
 @Serializable data class Me(val signedIn: Boolean = false, val kind: String? = null)
 @Serializable data class Claim(val token: String, val deviceId: String)
+@Serializable data class ClaimRequest(val code: String, val name: String, val platform: String)
+@Serializable data class WatchToken(val token: String, val deviceId: String, val name: String = "")
+@Serializable class Empty
 
 @Serializable data class Device(
     val id: String,
@@ -26,6 +29,8 @@ val ObeliskJson = Json {
     val createdAt: Long = 0,
     val lastSeenAt: Long? = null,
     val current: Boolean = false,
+    /** For a watch: the phone that set it up. */
+    val parentId: String? = null,
 )
 
 @Serializable data class Ref(val id: String = "", val name: String = "")

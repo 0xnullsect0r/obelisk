@@ -267,6 +267,27 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             item { Text("Pair or revoke devices from the web (owner only).", style = ObType.bodySmall, color = Ob.c.dim, modifier = Modifier.padding(16.dp, 8.dp)) }
 
+            item { Section("Watch") }
+            item {
+                var busy by remember { mutableStateOf(false) }
+                var result by remember { mutableStateOf<String?>(null) }
+                ListRow("Set up watch", result ?: "Gives your Wear OS watch its own access to this server (\"<phone> watch\", revocable on the web). Needs the Obelisk watch app from Google Play.",
+                    modifier = Modifier.testTag("setup-watch"),
+                    trailing = {
+                        TextButton({
+                            busy = true; result = "Setting up…"
+                            scope.launch {
+                                result = when (val r = dev.nullsect0r.obelisk.WatchSetup.setUp(ctx)) {
+                                    is dev.nullsect0r.obelisk.WatchSetup.Outcome.Done -> "Sent to ${r.watches.joinToString()} as \"${r.deviceName}\"" + if (r.confirmed) ". The watch is ready." else ". Open Obelisk on the watch."
+                                    is dev.nullsect0r.obelisk.WatchSetup.Outcome.Failed -> r.message
+                                }
+                                busy = false
+                                devices.reload()
+                            }
+                        }, enabled = !busy) { Text(if (busy) "…" else "SET UP", style = ObType.control, color = Ob.c.accentBright) }
+                    })
+            }
+
             item { Section("Storage") }
             items(storage.value?.disks?.entries?.toList().orEmpty(), key = { "k" + it.key }) { (path, s) ->
                 ListRow(path, "${Fmt.bytes(s.free)} free of ${Fmt.bytes(s.total)}", trailing = { Text(Fmt.percent(if (s.total > 0) s.used.toDouble() / s.total else 0.0), style = ObType.mono, color = Ob.c.dim) })

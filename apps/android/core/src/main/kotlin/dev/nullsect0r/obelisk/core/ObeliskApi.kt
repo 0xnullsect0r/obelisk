@@ -69,6 +69,10 @@ class ObeliskApi(
     suspend fun health(): Health = get("/health")
     suspend fun me(): Me = get("/auth/me")
     suspend fun devices(): List<Device> = get<DeviceList>("/devices").items
+    /** Trades a pairing code for a device token (public; a wrong code is a 401 that does not mean "revoked"). */
+    suspend fun claim(code: String, name: String, platform: String): Claim = post("/devices/claim", ClaimRequest(code, name.take(80), platform))
+    /** The phone's Settings → Set up watch: a token for this phone's watch ("<phone> watch"), replacing its previous watch. */
+    suspend fun setUpWatch(): WatchToken = post("/devices/watch", Empty())
 
     // --- library
     suspend fun home(): Home = get("/library/home")
