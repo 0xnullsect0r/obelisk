@@ -173,7 +173,9 @@ import:
   quiet_fallback: skip       # unmatched albums stay put; Obelisk lists them under Review
   duplicate_action: skip
   log: /config/import.log
-plugins: musicbrainz fetchart embedart replaygain scrub info
+plugins: musicbrainz fetchart embedart replaygain scrub info web
+web:
+  host: 127.0.0.1           # the image always runs `beet web`; keep it loopback-only (nothing uses it)
 paths:
   default: $albumartist/$album%aunique{}/$disc$track $title
   singleton: $artist/Singles/$title
