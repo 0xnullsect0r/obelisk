@@ -150,10 +150,29 @@ export async function postProcess() {
 
 export async function importMusicDir(root: string, source: string, inPlace = false) {
   const albums = new Set(walk(root).filter((x) => /\.(flac|mp3|m4a|ogg|opus|wav)$/i.test(x) && Date.now() - fs.statSync(x).mtimeMs > AUDIO_DIR_MIN_AGE_MS).map((x) => path.dirname(x)));
+  const pending = new Set((openDb().prepare("SELECT path FROM review_items WHERE status = 'pending'").all() as { path: string }[]).map((r) => r.path));
   for (const a of albums) {
+    if (pending.has(a)) continue;   // already waiting for a name in Review: don't ask MusicBrainz again every 5 minutes
     try { await hostd("POST", "/beets/import", { path: a, inPlace }, 3_600_000); } catch (e) { log("beets", a, (e as Error).message); }
     if (!inPlace && fs.existsSync(a) && fs.readdirSync(a).some((x) => /\.(flac|mp3|m4a|ogg|opus|wav)$/i.test(x))) addReview(source, a, "music", path.relative(root, a));
   }
+  if (!inPlace) pruneEmpty(root);
+}
+
+/** Remove folders left empty under an import/rip root after their files moved into the library (root itself stays). */
+export function pruneEmpty(root: string) {
+  const visit = (dir: string): boolean => {
+    let empty = true;
+    for (const e of (() => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } })()) {
+      const p = path.join(dir, e.name);
+      // Only folders untouched for 10 minutes: a rip in progress may have just created an empty one.
+      if (e.isDirectory() && visit(p) && Date.now() - fs.statSync(p).mtimeMs > 600_000) { try { fs.rmdirSync(p); } catch { empty = false; } }
+      else if (e.isDirectory()) empty = false;
+      else empty = false;
+    }
+    return empty;
+  };
+  visit(root);
 }
 
 export async function refreshLibrary(reason: string) {
