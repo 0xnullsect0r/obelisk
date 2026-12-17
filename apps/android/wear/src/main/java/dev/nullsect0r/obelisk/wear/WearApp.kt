@@ -14,6 +14,9 @@ class WearApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         WatchGraph.init(this)
+        // A new process has no player (a killed process never ran PlaybackService.onDestroy): the
+        // tile and complication must not show a track as playing.
+        if (WatchGraph.prefs.nowPlaying != null) { WatchGraph.prefs.nowPlaying = null; WatchSurfaces.update(this) }
         AudioOutputs.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_PLAYBACK, "Playback", NotificationManager.IMPORTANCE_LOW))

@@ -235,7 +235,9 @@ class PlayerUi(val item: MediaItem?, val isPlaying: Boolean, val positionMs: Lon
 private fun rememberPlayerUi(): PlayerUi {
     val c by WatchPlayer.controller.collectAsState()
     var state by remember { mutableStateOf(PlayerUi(null, false, 0, 0, 0, 0, false, false, Player.REPEAT_MODE_OFF, false)) }
-    fun snap(p: Player) = PlayerUi(p.currentMediaItem, p.isPlaying, p.currentPosition, p.duration.takeIf { it != C.TIME_UNSET } ?: 0,
+    fun snap(p: Player) = PlayerUi(p.currentMediaItem, p.isPlaying, p.currentPosition,
+        // Fragmented MP4 (the server's AAC copies) has no duration: use the library's.
+        p.duration.takeIf { it != C.TIME_UNSET } ?: p.mediaMetadata.durationMs ?: 0,
         p.currentMediaItemIndex, p.mediaItemCount, p.playbackState == Player.STATE_BUFFERING, p.shuffleModeEnabled, p.repeatMode, false)
     DisposableEffect(c) {
         val p = c

@@ -161,20 +161,22 @@ class NowPlayingTileService : TileService() {
                     .build(),
             )
         } else {
-            openWhat = if (paired && hasDownloads) WearActivity.OPEN_PLAY_DOWNLOADS else WearActivity.OPEN_HOME
-            col.addContent(text(if (!paired && !hasDownloads) "Not set up" else "Nothing playing", 15f, PAPER))
+            // Signed out: only "Set up" (downloads play again once the watch is paired).
+            val playDl = paired && hasDownloads
+            openWhat = if (playDl) WearActivity.OPEN_PLAY_DOWNLOADS else WearActivity.OPEN_HOME
+            col.addContent(text(if (!paired) "Not set up" else "Nothing playing", 15f, PAPER))
             col.addContent(spacer(h = 12f))
             val label = when {
-                hasDownloads -> "Play a download"
-                paired -> "Browse music"
-                else -> "Set up"
+                !paired -> "Set up"
+                playDl -> "Play a download"
+                else -> "Browse music"
             }
             col.addContent(
                 LayoutElementBuilders.Box.Builder().setWidth(dp(150f)).setHeight(dp(48f))
                     .setModifiers(
                         ModifiersBuilders.Modifiers.Builder()
                             .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(ACCENT)).setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(24f)).build()).build())
-                            .setClickable(ModifiersBuilders.Clickable.Builder().setId("start").setOnClick(launch(if (hasDownloads) WearActivity.OPEN_PLAY_DOWNLOADS else WearActivity.OPEN_HOME)).build())
+                            .setClickable(ModifiersBuilders.Clickable.Builder().setId("start").setOnClick(launch(openWhat)).build())
                             .build(),
                     )
                     .addContent(text(label, 15f, INK, bold = true))
