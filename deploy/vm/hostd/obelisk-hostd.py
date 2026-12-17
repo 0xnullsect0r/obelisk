@@ -92,23 +92,49 @@ def status():
     return {"containers": containers, "vpn": vpn_on(), "disks": disks, "snapraid": snap, "backups": backups}
 
 
+def host_smart():
+    """The Proxmox host's SMART summary for the passed-through disks (QEMU fakes "PASSED" inside the VM).
+    Written hourly by obelisk-smart on the host; fetched with the backup key's sftp access."""
+    env = {}
+    try:
+        for line in open(os.path.join(ROOT, ".env")):
+            k, _, v = line.strip().partition("=")
+            env[k] = v
+    except OSError:
+        return {}
+    m = re.match(r"^sftp:([^@]+@[^:]+):", env.get("RESTIC_REPOSITORY", ""))
+    if not m:
+        return {}
+    try:
+        p = subprocess.run(["sftp", "-q", "-b", "-", "-i", "/root/.ssh/obelisk-backup", "-o", "BatchMode=yes",
+                            "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/root/.ssh/known_hosts", m.group(1)],
+                           input="get /var/lib/obelisk-backup/smart.json /run/obelisk/host-smart.json\n",
+                           capture_output=True, text=True, timeout=30)
+        if p.returncode != 0:
+            return {}
+        return json.load(open("/run/obelisk/host-smart.json"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
 def smart():
     res = {}
-    code, out = run(["lsblk", "-dnJo", "NAME,SERIAL,SIZE,ROTA,TYPE"], 30)
+    host = host_smart()
+    code, out = run(["lsblk", "-dnJo", "NAME,SERIAL,SIZE,ROTA,TYPE,LABEL"], 30)
     for d in json.loads(out).get("blockdevices", []):
         if d["type"] != "disk":
             continue
-        c, o = run(["smartctl", "-j", "-H", "-A", f"/dev/{d['name']}"], 60)
-        try:
-            j = json.loads(o)
-        except ValueError:
-            j = {}
-        res[d["serial"] or d["name"]] = {
-            "size": d["size"], "rotational": d["rota"],
-            "passed": (j.get("smart_status") or {}).get("passed"),
-            "temperature": (j.get("temperature") or {}).get("current"),
-            "power_on_hours": (j.get("power_on_time") or {}).get("hours"),
-        }
+        label = d.get("label") or ("system" if d["name"] == "sda" else None)
+        key = d["serial"] or d["name"]
+        h = host.get(key)
+        if h is not None:
+            res[key] = {"size": d["size"], "rotational": d["rota"], "label": label, "source": "host", **h}
+            continue
+        # Virtual disks (OS, appdata on the host's LVM): the guest can't see real SMART; don't pretend.
+        res[key] = {"size": d["size"], "rotational": d["rota"], "label": label, "source": "virtual", "passed": None,
+                    "temperature": None, "power_on_hours": None}
+    if host.get("checkedAt"):
+        res["_checkedAt"] = host["checkedAt"]
     return res
 
 

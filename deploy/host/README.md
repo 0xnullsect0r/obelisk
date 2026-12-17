@@ -34,3 +34,7 @@ encrypted restic repository to the aetheris VM (`~/backups/obelisk-restic`; key 
 that folder). It refuses to copy past 100 GB (logged as `obelisk-offbox`), because the music set will
 outgrow that VM; move it to a bigger target before then. Rollback: disable the timer, remove the
 `obelisk-offbox@proxmox` line on aetheris.
+
+Disk health: `obelisk-smart` (+ `obelisk-smart.timer`, hourly; files here) writes the passed-through disks' SMART
+summary to `/var/lib/obelisk-backup/smart.json`; the VM's host agent fetches it with the backup key and
+Settings → Libraries & storage shows it. Inside the VM, QEMU only reports a fake "PASSED".

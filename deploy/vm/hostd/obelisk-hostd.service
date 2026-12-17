@@ -7,7 +7,7 @@ Requires=docker.service
 ExecStart=/usr/bin/python3 /opt/obelisk/bin/obelisk-hostd.py
 Restart=always
 RestartSec=3
-ProtectHome=yes
+ProtectHome=read-only
 PrivateTmp=yes
 
 [Install]

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Writes SMART health of Obelisk's passed-through disks to /var/lib/obelisk-backup/smart.json, which the VM
+# fetches over its sftp key (QEMU's virtual disks only report a fake "PASSED" inside the guest).
+out=/var/lib/obelisk-backup/smart.json.tmp
+echo '{' > $out; first=1
+for id in ata-WDC_WD20NPVX-00EA4T0_WD-WX91AA3N4883 ata-WDC_WD20NPVX-00EA4T0_WD-WXF1AA3X6456 ata-WDC_WD20NPVX-00EA4T0_WD-WX91AA3W1926 ata-OCZ-AGILITY3_OCZ-3F122Y756BNWO7X2 ata-OCZ-AGILITY3_OCZ-4DJ4M042C5KK87S2; do
+  serial=${id##*_}; j=$(smartctl -j -H -A /dev/disk/by-id/$id 2>/dev/null)
+  [ $first = 1 ] || echo ',' >> $out; first=0
+  printf '"%s": %s' "$serial" "$(printf '%s' "$j" | python3 -c '
+import json,sys
+try: d=json.load(sys.stdin)
+except Exception: d={}
+attrs={a["name"]:a["raw"]["value"] for a in (d.get("ata_smart_attributes") or {}).get("table",[])}
+print(json.dumps({"passed":(d.get("smart_status") or {}).get("passed"),"temperature":(d.get("temperature") or {}).get("current"),"power_on_hours":(d.get("power_on_time") or {}).get("hours"),"reallocated":attrs.get("Reallocated_Sector_Ct"),"pending":attrs.get("Current_Pending_Sector"),"model":d.get("model_name")}))')" >> $out
+done
+printf ',"checkedAt": "%s"}\n' "$(date -Is)" >> $out
+chown obelisk-backup: $out; chmod 644 $out; mv $out /var/lib/obelisk-backup/smart.json

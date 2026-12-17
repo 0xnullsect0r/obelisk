@@ -110,7 +110,10 @@ interface StorageData { disks: Record<string, { total: number; used: number; fre
 export function Storage() {
   const s = useApi<StorageData>("/settings/storage");
   const d = s.data;
-  const smart = (d?.smart as { disks?: { dev?: string; model?: string; health?: string; passed?: boolean; temp?: number }[] } | null)?.disks;
+  type Smart = { size?: string; label?: string | null; source?: string; passed?: boolean | null; temperature?: number | null; power_on_hours?: number | null; reallocated?: number | null; pending?: number | null };
+  const smartRaw = (d?.smart ?? null) as Record<string, Smart | string> | null;
+  const smart = smartRaw ? Object.entries(smartRaw).filter((e): e is [string, Smart] => typeof e[1] === "object" && e[1] !== null) : [];
+  const smartAt = typeof smartRaw?._checkedAt === "string" ? smartRaw._checkedAt : null;
   return (
     <div>
       <ErrorNote error={s.error} />
@@ -135,12 +138,22 @@ export function Storage() {
         </dl>
       ) : <p className="text-label">No SnapRAID sync recorded yet.</p>}
       <Rule label="Disk health" />
-      {smart?.length ? (
+      {smart.length ? (
         <table className="dtable">
-          <thead><tr><th>Disk</th><th>Model</th><th>Health</th><th className="num">Temp</th></tr></thead>
-          <tbody>{smart.map((x, i) => <tr key={i}><td className="font-mono">{x.dev}</td><td>{x.model}</td><td><span className={`chip ${x.passed === false ? "chip-danger" : "chip-ok"}`}>{x.health ?? (x.passed === false ? "failing" : "ok")}</span></td><td className="num">{x.temp != null ? `${x.temp} °C` : "–"}</td></tr>)}</tbody>
+          <thead><tr><th>Disk</th><th>Role</th><th>Health</th><th className="num">Temp</th><th className="num">Hours</th><th className="num">Realloc / pending</th></tr></thead>
+          <tbody>{smart.map(([serial, x]) => (
+            <tr key={serial}>
+              <td className="font-mono text-xs">{serial}<div className="text-label">{x.size}</div></td>
+              <td>{x.label ?? "–"}</td>
+              <td>{x.source === "virtual" ? <span className="text-label">virtual disk</span> : <span className={`chip ${x.passed === false || (x.reallocated ?? 0) > 0 || (x.pending ?? 0) > 0 ? "chip-danger" : "chip-ok"}`}>{x.passed === false ? "failing" : (x.reallocated ?? 0) > 0 || (x.pending ?? 0) > 0 ? "watch" : "ok"}</span>}</td>
+              <td className="num">{x.temperature != null ? `${x.temperature} °C` : "–"}</td>
+              <td className="num">{x.power_on_hours != null ? x.power_on_hours.toLocaleString() : "–"}</td>
+              <td className="num">{x.reallocated != null ? `${x.reallocated} / ${x.pending ?? 0}` : "–"}</td>
+            </tr>
+          ))}</tbody>
         </table>
-      ) : <pre className="log">{d?.smart ? JSON.stringify(d.smart, null, 2) : "No SMART data yet."}</pre>}
+      ) : <p className="text-label">No SMART data yet.</p>}
+      {smartAt ? <p className="text-label mt-2">SMART read on the Proxmox host {ago(Date.parse(smartAt))}; the OS and app-data disks are virtual and have no SMART of their own.</p> : null}
       <Rule label="Libraries" />
       {d?.libraries?.length ? (
         <table className="dtable">

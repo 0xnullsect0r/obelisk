@@ -1,0 +1,5 @@
+[Unit]
+Description=SMART summary of Obelisk's disks for the VM
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/obelisk-smart
