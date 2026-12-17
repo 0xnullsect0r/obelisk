@@ -68,6 +68,21 @@ Signed release (Play upload key): put the keystore path and passwords in `apps/a
 is in Proton Pass ("Obelisk: android upload key"; `keystore_base64` decodes to the `.jks`). Without a key, release
 builds are signed with the debug key.
 
+## Wear OS app
+
+`apps/android/wear`: a standalone Wear OS 3+ music player (Compose for Wear, Media3), same app id and
+upload key as the phone app. Browse artists, albums and playlists, stream, or download albums and
+playlists to the watch and play them with no phone or network; Bluetooth headphones first, the watch
+speaker as the fallback; a tile and a complication. Pair it from the phone (Settings → Set up watch,
+which makes the watch its own device, revoked with the phone) or on the watch with a pairing code.
+Install, pairing and use: [docs/wear.md](docs/wear.md).
+
+```sh
+cd apps/android
+./gradlew :wear:testDebugUnitTest :wear:assembleDebug   # unit tests + wear/build/outputs/apk/debug/wear-debug.apk
+./gradlew :app:bundleRelease :wear:bundleRelease       # signed phone + watch bundles (watch versionCode = 100000000 + phone's)
+```
+
 ## Licence
 
 [Anti-Capitalist Software License v1.4](LICENSE). This is **source-available, not OSI open source**:
