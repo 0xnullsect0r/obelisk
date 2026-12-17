@@ -346,7 +346,7 @@ export function Services() {
             {s.data.services.map((c) => (
               <tr key={c.name}>
                 <td>{c.name}</td>
-                <td><span className={`chip ${c.state === "running" && c.health !== "unhealthy" ? "chip-ok" : "chip-danger"}`}>{c.health ? `${c.state} · ${c.health}` : c.state}</span></td>
+                <td><span className={`chip ${(c.state === "running" && c.health !== "unhealthy") || c.state === "completed" ? "chip-ok" : "chip-danger"}`}>{c.health ? `${c.state} · ${c.health}` : c.state}</span></td>
                 <td className="font-mono text-xs">{c.image}{c.update ? <span className="badge ml-2" title="A newer tag exists. Update deliberately: see the runbook.">update: {c.update}</span> : null}</td>
               </tr>
             ))}

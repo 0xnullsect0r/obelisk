@@ -15,7 +15,8 @@ export const GET = route({ auth: "any" }, async () => {
   ]);
   return json({
     resume: (resume.Items ?? []).map(mapItem),
-    nextUp: (nextUp.Items ?? []).map(mapItem),
+    // Jellyfin's Next Up includes the episode you are halfway through; that one is already under Continue watching.
+    nextUp: (nextUp.Items ?? []).filter((i) => !(resume.Items ?? []).some((r) => r.Id === i.Id)).map(mapItem),
     latest: { movies: movies.map(mapItem), shows: shows.map(mapItem), music: music.map(mapItem) },
   });
 });
