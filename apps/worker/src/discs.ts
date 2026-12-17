@@ -57,6 +57,11 @@ export async function importDisc(id: string) {
   const d = drives().find((x) => x.id === id);
   if (!d || d.state === "empty") throw new Error("no disc in drive");
   if (d.state === "ripping" || d.state === "transcoding") throw new Error("already ripping");
+  // ARM's newest job id before this rip: the first job above it is ours (ARM stores local-time timestamps,
+  // so matching by start time against UTC missed every job).
+  let baseline = 0;
+  try { baseline = Number((arm()?.prepare("SELECT max(job_id) AS m FROM job").get() as { m?: number } | undefined)?.m ?? 0); } catch { /* no ARM db yet */ }
+  setSetting(`discs.baseline.${id}`, baseline);
   await hostd("POST", "/arm/rip", { drive: id });
   upsertDrive({ id, state: "ripping", progress: 0 });
   openDb().prepare("INSERT INTO disc_history (drive_id, kind, label, status, started_at) VALUES (?, ?, ?, 'ripping', ?)").run(id, d.media ?? null, d.label ?? null, Date.now());
@@ -93,7 +98,7 @@ export async function pollArm() {
   for (const d of drives()) {
     if (d.state !== "ripping" && d.state !== "transcoding") continue;
     let j: Record<string, any> | undefined;
-    try { j = (d.armJobId ? armJob(d.armJobId) : db.prepare("SELECT * FROM job WHERE start_time >= datetime(?, 'unixepoch') ORDER BY job_id DESC LIMIT 1").get(Math.floor(d.updatedAt / 1000) - 120)) as Record<string, any> | undefined; } catch { j = undefined; }
+    try { j = (d.armJobId ? armJob(d.armJobId) : db.prepare("SELECT * FROM job WHERE job_id > ? ORDER BY job_id ASC LIMIT 1").get(getSetting<number>(`discs.baseline.${d.id}`, 0))) as Record<string, any> | undefined; } catch { j = undefined; }
     if (!j) continue;
     const status = String(j.status ?? "").toLowerCase();
     const state = /success|complete/.test(status) ? "done" : /fail|error/.test(status) ? "error" : /transcod/.test(status) ? "transcoding" : "ripping";
