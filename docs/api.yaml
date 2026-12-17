@@ -439,34 +439,34 @@ paths:
       tags: [settings]
       summary: Configured indexers (Prowlarr), Soulseek and VPN state (owner only)
       security: [{ session: [] }]
-      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { indexers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string }, protocol: { type: [string, "null"] }, enabled: { type: boolean }, privacy: { type: [string, "null"] }, definition: { type: [string, "null"] } } } }, soulseek: { type: [object, "null"], properties: { state: { type: [string, "null"] }, health: { type: [string, "null"] }, status: { type: [string, "null"] } } }, vpn: { $ref: "#/components/schemas/VpnState" } } } } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { indexers: { type: array, items: { type: object, properties: { id: { type: integer }, name: { type: string }, protocol: { type: [string, "null"] }, enabled: { type: boolean }, privacy: { type: [string, "null"] }, definition: { type: [string, "null"] }, flaresolverr: { type: boolean, description: "routed through the FlareSolverr proxy (has its tag)" }, needsFlaresolverr: { type: boolean }, flaky: { type: boolean } } } }, flaresolverr: { type: object, properties: { ready: { type: boolean }, health: { type: [string, "null"] } } }, soulseek: { type: [object, "null"], properties: { state: { type: [string, "null"] }, health: { type: [string, "null"] }, status: { type: [string, "null"] } } }, vpn: { $ref: "#/components/schemas/VpnState" } } } } } } }
     post:
       tags: [settings]
-      summary: Add an indexer from a Prowlarr definition + field values (owner only; nothing is preloaded)
+      summary: Add an indexer from a Prowlarr definition + field values (owner only; nothing is preloaded). Cloudflare-protected sites get the FlareSolverr tag; 422 with errors[] when Prowlarr refuses it
       security: [{ session: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
-      responses: { "201": { description: Created, content: { application/json: { schema: { type: object, properties: { id: { type: integer }, name: { type: string } } } } } }, "400": { $ref: "#/components/responses/Error" } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { type: object, properties: { id: { type: integer }, name: { type: string }, flaresolverr: { type: boolean } } } } } }, "422": { $ref: "#/components/responses/Error" }, "400": { $ref: "#/components/responses/Error" } }
   /settings/sources/schema:
     get:
       tags: [settings]
       summary: Available indexer definitions (Prowlarr GET /indexer/schema, without fields)
       security: [{ session: [] }]
       parameters: [{ name: q, in: query, schema: { type: string } }]
-      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { total: { type: integer }, items: { type: array, items: { type: object, properties: { definition: { type: string }, name: { type: string }, protocol: { type: [string, "null"] }, privacy: { type: [string, "null"] }, description: { type: [string, "null"] } } } } } } } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { total: { type: integer }, items: { type: array, items: { type: object, properties: { definition: { type: string }, name: { type: string }, protocol: { type: [string, "null"] }, privacy: { type: [string, "null"] }, description: { type: [string, "null"] }, cloudflare: { type: boolean } } } } } } } } } }
   /settings/sources/schema/{definition}:
     get:
       tags: [settings]
       summary: One definition with its fields (secret field values are never returned)
       security: [{ session: [] }]
       parameters: [{ name: definition, in: path, required: true, schema: { type: string } }]
-      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { definition: { type: string }, name: { type: string }, fields: { type: array, items: { type: object, properties: { name: { type: string }, label: { type: string }, type: { type: string }, value: {}, help: { type: [string, "null"] }, advanced: { type: boolean }, secret: { type: boolean }, options: { type: [array, "null"], items: { type: object, properties: { value: {}, name: { type: string } } } } } } } } } } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { definition: { type: string }, name: { type: string }, cloudflare: { type: boolean }, flaky: { type: boolean }, fields: { type: array, items: { type: object, properties: { name: { type: string }, label: { type: string }, type: { type: string }, value: {}, help: { type: [string, "null"] }, advanced: { type: boolean }, secret: { type: boolean }, options: { type: [array, "null"], items: { type: object, properties: { value: {}, name: { type: string } } } } } } } } } } } } }
   /settings/sources/test:
     post:
       tags: [settings]
-      summary: Test a definition + values without saving (Prowlarr POST /indexer/test)
+      summary: Test a definition + values without saving (Prowlarr POST /indexer/test); retried through FlareSolverr on a Cloudflare block
       security: [{ session: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SourceInput" } } } }
-      responses: { "200": { description: Result, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, errors: { type: array, items: { type: string } } } } } } } }
+      responses: { "200": { description: Result, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, errors: { type: array, items: { type: string } }, flaresolverr: { type: boolean } } } } } } }
   /settings/sources/{id}:
     delete:
       tags: [settings]
@@ -682,4 +682,4 @@ components:
       properties: { id: { type: string }, name: { type: string }, state: { type: string, enum: [empty, loaded, ripping, transcoding, done, error, unavailable] }, media: { type: string, enum: [cd, dvd, bd, data] }, label: { type: string }, title: { type: string }, progress: { type: number }, armJobId: { type: integer }, updatedAt: { $ref: "#/components/schemas/Millis" } }
     Discs: { type: object, properties: { drives: { type: array, items: { $ref: "#/components/schemas/Drive" } }, autoArchive: { type: boolean } } }
     QualityChoice: { type: object, properties: { profileId: { type: [integer, "null"] }, rootFolder: { type: [string, "null"] }, metadataProfileId: { type: [integer, "null"] } } }
-    SourceInput: { type: object, required: [definition], properties: { definition: { type: string }, name: { type: string }, fields: { type: object, additionalProperties: true }, enable: { type: boolean, default: true } } }
+    SourceInput: { type: object, required: [definition], properties: { definition: { type: string }, name: { type: string }, cloudflare: { type: boolean }, flaky: { type: boolean }, fields: { type: object, additionalProperties: true }, enable: { type: boolean, default: true } } }

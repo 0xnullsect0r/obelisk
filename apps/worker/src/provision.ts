@@ -192,6 +192,19 @@ async function prowlarrQbit() {
   }, { priority: 1 }) };
 }
 
+// FlareSolverr (compose service "flaresolverr") as a Prowlarr indexer proxy. Prowlarr only sends an indexer
+// through a proxy that shares one of its tags, so the proxy carries the "flaresolverr" tag and Settings →
+// Sources puts that tag on Cloudflare-protected indexers (1337x and the like); every other indexer goes direct.
+export const FLARESOLVERR_TAG = "flaresolverr";
+async function prowlarrFlareSolverr() {
+  let changed = false;
+  let tag = (await arr<{ id: number; label: string }[]>("prowlarr", "GET", "tag")).find((t) => t.label === FLARESOLVERR_TAG);
+  if (!tag) { tag = await arr<{ id: number; label: string }>("prowlarr", "POST", "tag", { body: { label: FLARESOLVERR_TAG } }); changed = true; }
+  changed = (await ensureProvider("prowlarr", "indexerProxy", "FlareSolverr", "FlareSolverr",
+    { host: "http://flaresolverr:8191/", requestTimeout: 60 }, { tags: [tag.id] })) || changed;
+  return { changed };
+}
+
 // --- Lidarr + Tubifarry: Soulseek (slskd) as indexer and download client ---------------------------------
 async function lidarrTubifarry() {
   const plugins = await arr<{ name: string }[]>("lidarr", "GET", "system/plugins");
@@ -308,6 +321,7 @@ export function allSteps(): Record<string, Step> {
     "lidarr.slskd": lidarrSlskd,
     "prowlarr.apps": prowlarrApps,
     "prowlarr.qbittorrent": prowlarrQbit,
+    "prowlarr.flaresolverr": prowlarrFlareSolverr,
     "bazarr.settings": bazarrSettings,
     "recyclarr.sync": recyclarrSync,
     "arm.config": armConfig,

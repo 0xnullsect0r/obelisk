@@ -5,12 +5,31 @@ import { VpnBadge } from "@/components/VpnBadge";
 import { api, ApiError, useApi } from "@/lib/client";
 import type { VpnState } from "@/lib/types";
 
-interface Indexer { id: number; name: string; protocol: string | null; enabled: boolean; privacy: string | null; definition: string | null }
-interface SourcesData { indexers: Indexer[]; soulseek: { state: string | null; health: string | null; status: string | null; loggedIn?: boolean | null; network?: string | null } | null; vpn: VpnState | null }
-interface Def { definition: string; name: string; protocol: string | null; privacy: string | null; description: string | null }
+interface Indexer { id: number; name: string; protocol: string | null; enabled: boolean; privacy: string | null; definition: string | null; flaresolverr?: boolean; needsFlaresolverr?: boolean; flaky?: boolean }
+interface SourcesData { indexers: Indexer[]; soulseek: { state: string | null; health: string | null; status: string | null; loggedIn?: boolean | null; network?: string | null } | null; vpn: VpnState | null; flaresolverr?: { ready: boolean; health: string | null } }
+interface Def { definition: string; name: string; protocol: string | null; privacy: string | null; description: string | null; cloudflare?: boolean; flaky?: boolean }
 interface Field { name: string; label: string; type: string; value: unknown; help: string | null; advanced: boolean; secret: boolean; options: { value: unknown; name: string }[] | null }
 
-function AddSource({ onAdded }: { onAdded: () => void }) {
+/** Shown wherever a source needs FlareSolverr: what it is, and an honest word on flakiness. */
+function CloudflareNote({ flaky, ready }: { flaky?: boolean; ready?: boolean }) {
+  return (
+    <div className="reading rounded border border-line p-3 text-sm text-paper" role="note">
+      <p className="m-0">
+        <strong>Needs FlareSolverr.</strong> This site sits behind Cloudflare&apos;s bot check, which Prowlarr can&apos;t pass on its own. Obelisk sends it (and only it) through
+        FlareSolverr, a headless browser running inside the stack. Searches through it are slower than other sources.
+      </p>
+      {flaky ? (
+        <p className="m-0 mt-2">
+          <strong>Expect it to be flaky.</strong> Cloudflare changes its check often, so tests and searches on this site can still fail or time out some of the time even
+          with FlareSolverr. If it fails, try again in a few minutes; don&apos;t rely on it as your only source.
+        </p>
+      ) : null}
+      {ready === false ? <p className="m-0 mt-2 text-danger">FlareSolverr isn&apos;t registered in Prowlarr yet: run the provisioner again under Settings → Services.</p> : null}
+    </div>
+  );
+}
+
+function AddSource({ onAdded, fsReady }: { onAdded: () => void; fsReady?: boolean }) {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [def, setDef] = useState<string | null>(null);
@@ -38,8 +57,9 @@ function AddSource({ onAdded }: { onAdded: () => void }) {
     setMsg(null);
     try {
       if (kind === "test") {
-        const r = await api<{ ok: boolean; errors?: string[] }>("/settings/sources/test", { body: { definition: def, name, fields: values } });
-        setMsg(r.ok ? { ok: true, text: "The source answered. Save it to use it." } : { ok: false, text: r.errors?.join(" ") || "The test failed." });
+        const r = await api<{ ok: boolean; errors?: string[]; flaresolverr?: boolean }>("/settings/sources/test", { body: { definition: def, name, fields: values } });
+        const via = r.flaresolverr && !schema.data?.cloudflare ? " (Cloudflare blocked it directly, so Obelisk will route it through FlareSolverr.)" : "";
+        setMsg(r.ok ? { ok: true, text: `The source answered.${via} Save it to use it.` } : { ok: false, text: r.errors?.join(" ") || "The test failed." });
       } else {
         await api("/settings/sources", { body: { definition: def, name, fields: values } });
         setDef(null);
@@ -62,7 +82,7 @@ function AddSource({ onAdded }: { onAdded: () => void }) {
           {list.data?.items.map((d) => (
             <li key={d.definition}>
               <button className="row-btn" onClick={() => setDef(d.definition)}>
-                <span className="flex-1">{d.name}</span>
+                <span className="flex-1">{d.name}{d.cloudflare ? <span className="chip ml-2">via FlareSolverr</span> : null}</span>
                 <span className="font-mono text-xs uppercase text-label">
                   {d.protocol} {d.privacy ? `· ${d.privacy}` : ""}
                 </span>
@@ -84,6 +104,7 @@ function AddSource({ onAdded }: { onAdded: () => void }) {
         </button>
       </div>
       {schema.data?.description ? <p className="text-sm text-paper">{schema.data.description}</p> : null}
+      {schema.data?.cloudflare ? <CloudflareNote flaky={schema.data.flaky} ready={fsReady} /> : null}
       {schema.loading ? <Loading /> : null}
       <div className="field">
         <label className="field__label" htmlFor="src-name">Name</label>
@@ -126,7 +147,7 @@ function AddSource({ onAdded }: { onAdded: () => void }) {
       {msg ? <p className={msg.ok ? "text-ok" : "form-summary"} role="status">{msg.text}</p> : null}
       <div className="actions">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run("test")}>Test</button>
-        <button className="btn btn-primary" disabled={busy}>Save source</button>
+        <button className="btn btn-primary" disabled={busy}>{busy && schema.data?.cloudflare ? "Working… (up to a couple of minutes)" : "Save source"}</button>
       </div>
     </form>
   );
@@ -165,7 +186,8 @@ export function Sources() {
       <Rule label="Indexers" />
       <p className="reading text-sm text-paper">
         Obelisk comes with no sources. Add the indexers you use here (through Prowlarr); Radarr, Sonarr and Lidarr pick them up automatically. Your own discs and the
-        Import folder always work without any.
+        Import folder always work without any. Sites behind Cloudflare (such as 1337x) are sent through FlareSolverr, a helper inside the stack; every other source
+        connects directly.
       </p>
       {s.loading && !d ? <Loading /> : null}
       {d && !d.indexers.length && !adding ? <Empty title="No sources yet">Add one to let Get find releases.</Empty> : null}
@@ -177,7 +199,12 @@ export function Sources() {
           <tbody>
             {d.indexers.map((i) => (
               <tr key={i.id}>
-                <td>{i.name}</td>
+                <td>
+                  {i.name}
+                  {i.flaresolverr ? <span className="chip ml-2" title="Routed through FlareSolverr to get past Cloudflare">via FlareSolverr</span> : null}
+                  {i.flaky ? <span className="block text-xs text-label">Behind Cloudflare: can be flaky even through FlareSolverr.</span> : null}
+                  {i.needsFlaresolverr && !i.flaresolverr ? <span className="block text-xs text-danger">Needs FlareSolverr but isn&apos;t routed through it: remove and add it again.</span> : null}
+                </td>
                 <td className="font-mono text-xs uppercase">{i.protocol} {i.privacy ? `· ${i.privacy}` : ""}</td>
                 <td><span className={`chip ${i.enabled ? "chip-ok" : ""}`}>{i.enabled ? "on" : "off"}</span></td>
                 <td className="num"><button className="btn btn-danger btn-sm" onClick={() => remove(i)}>Remove</button></td>
@@ -187,7 +214,7 @@ export function Sources() {
         </table>
       ) : null}
       <div className="mt-4">
-        {adding ? <AddSource onAdded={() => { setAdding(false); void s.reload(); }} /> : <button className="btn btn-primary" onClick={() => setAdding(true)}>Add a source</button>}
+        {adding ? <AddSource fsReady={d?.flaresolverr?.ready} onAdded={() => { setAdding(false); void s.reload(); }} /> : <button className="btn btn-primary" onClick={() => setAdding(true)}>Add a source</button>}
       </div>
       <Rule label="Soulseek" />
       <p className="text-paper">

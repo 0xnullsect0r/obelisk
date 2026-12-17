@@ -160,6 +160,23 @@ services:
     volumes:
       - ${APPDATA:-/opt/obelisk/appdata}/prowlarr:/config
 
+  flaresolverr:
+    # Headless browser that answers Cloudflare's bot check for Prowlarr. Internal only (no ports). The
+    # provisioner registers it in Prowlarr as an indexer proxy tagged "flaresolverr"; only indexers
+    # carrying that tag (1337x and others behind Cloudflare) go through it.
+    <<: *common
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      LOG_LEVEL: info
+    mem_limit: 2g                # Chromium; it is restarted rather than left to eat the VM
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8191/health"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   bazarr:
     <<: *common
     image: lscr.io/linuxserver/bazarr:v1.6.3-ls377

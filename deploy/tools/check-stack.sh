@@ -11,7 +11,7 @@ bad=[s for s in d if s["status"] not in ("ok","skipped") or s["changed"]]
 print("steps", len(d), "changed/err:", bad or "none")'
 TS=$(tailscale ip -4)
 echo "== ports on $TS (only 8443 may be open)"
-for p in 8096 8989 7878 8686 9696 6767 8080 5030 7982 8000 8090 8099 8443; do timeout 2 bash -c "</dev/tcp/$TS/$p" 2>/dev/null && echo -n "$p:OPEN " || echo -n "$p:closed "; done; echo
+for p in 8096 8989 7878 8686 9696 6767 8080 5030 7982 8000 8090 8099 8191 8443; do timeout 2 bash -c "</dev/tcp/$TS/$p" 2>/dev/null && echo -n "$p:OPEN " || echo -n "$p:closed "; done; echo
 echo "== web"; curl -s "http://$TS:8443/api/v1/health"; echo; curl -s -o /dev/null -w "unauthenticated /api/v1/library/home -> %{http_code}\n" "http://$TS:8443/api/v1/library/home"
 echo "== containers"; docker compose ps --format '{{.Service}}={{.State}}/{{.Health}}' | tr '\n' ' '; echo
 echo "== vpn: $(cat vpn.state 2>/dev/null || echo off)"

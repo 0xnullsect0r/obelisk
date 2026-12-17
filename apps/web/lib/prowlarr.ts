@@ -1,5 +1,5 @@
 import "server-only";
-import { arr } from "@obelisk/backends";
+import { arr, arrEndpoint } from "@obelisk/backends";
 import { HttpError } from "./api";
 
 /**
@@ -27,17 +27,90 @@ export function mapField(f: Field) {
   };
 }
 
+/**
+ * Cloudflare. Some public sites answer bots with Cloudflare's challenge page, which Prowlarr reports as
+ * "blocked by CloudFlare Protection". The stack runs FlareSolverr (a headless browser) and the
+ * provisioner registers it in Prowlarr as an indexer proxy tagged "flaresolverr"; Prowlarr only routes
+ * an indexer through it when the indexer carries the same tag. These definitions get the tag up front;
+ * any other indexer gets it when its test or save comes back with the Cloudflare error.
+ */
+export const FLARESOLVERR_TAG = "flaresolverr";
+export const CLOUDFLARE_DEFINITIONS = new Set(["1337x"]);
+/** Definitions known to stay flaky even through FlareSolverr (Cloudflare changes its challenge often). */
+export const FLAKY_DEFINITIONS = new Set(["1337x"]);
+export const isCloudflareError = (msg: string) => /cloudflare/i.test(msg);
+
+/** The proxy tag id, or null if setup hasn't registered FlareSolverr yet. */
+export async function flareSolverr(): Promise<{ tagId: number | null; proxy: boolean }> {
+  const [tags, proxies] = await Promise.all([
+    arr<{ id: number; label: string }[]>("prowlarr", "GET", "tag"),
+    arr<{ implementation: string; tags?: number[] }[]>("prowlarr", "GET", "indexerProxy"),
+  ]);
+  const tagId = tags.find((t) => t.label === FLARESOLVERR_TAG)?.id ?? null;
+  return { tagId, proxy: tagId != null && proxies.some((p) => p.implementation === "FlareSolverr" && p.tags?.includes(tagId)) };
+}
+
 /** A full indexer body from a definition + the owner's field values. */
-export async function buildIndexer(definition: string, name: string | undefined, values: Record<string, unknown>, enable = true): Promise<Schema> {
+export async function buildIndexer(definition: string, name: string | undefined, values: Record<string, unknown>, enable = true, viaFlareSolverr = CLOUDFLARE_DEFINITIONS.has(definition)): Promise<Schema> {
   const s = (await schemas()).find((x) => keyOf(x) === definition);
   if (!s) throw new HttpError(404, "unknown indexer definition");
   const profiles = await arr<{ id: number }[]>("prowlarr", "GET", "appprofile");
+  let tags: number[] = [];
+  if (viaFlareSolverr) {
+    const fs = await flareSolverr();
+    if (!fs.proxy || fs.tagId == null) throw new HttpError(503, "This source needs FlareSolverr, which isn't set up in Prowlarr yet. Run the provisioner again (Settings → Services) and retry.", { service: "flaresolverr" });
+    tags = [fs.tagId];
+  }
   return {
     ...s,
     name: name?.trim() || s.name || definition,
     enable,
     appProfileId: profiles[0]?.id ?? 1,
-    tags: [],
+    tags,
     fields: s.fields.map((f) => (Object.hasOwn(values, f.name) ? { ...f, value: values[f.name] } : f)),
   };
+}
+
+/**
+ * POST an indexer body to Prowlarr ("indexer/test" or "indexer", both validate by testing the site).
+ * Raw fetch so Prowlarr's validation messages (a JSON array on 400) reach the owner in full.
+ */
+async function post<T>(path: string, body: Schema): Promise<{ ok: true; data: T } | { ok: false; errors: string[] }> {
+  const ep = arrEndpoint("prowlarr");
+  const res = await fetch(new URL(path, ep.baseUrl), {
+    method: "POST",
+    headers: { ...ep.headers, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(body),
+    // FlareSolverr's own timeout is 60 s; Prowlarr may try more than one site URL.
+    signal: AbortSignal.timeout(150000),
+  }).catch(() => null);
+  if (!res) throw new HttpError(503, "Prowlarr is unavailable", { service: "prowlarr" });
+  if (res.ok) return { ok: true, data: (await res.json().catch(() => null)) as T };
+  if (res.status !== 400) throw new HttpError(502, "Prowlarr is unavailable", { service: "prowlarr" });
+  const raw = (await res.json().catch(() => [])) as { errorMessage?: string }[];
+  const errors = Array.isArray(raw) ? raw.map((x) => x.errorMessage ?? "").filter(Boolean) : [];
+  return { ok: false, errors: errors.length ? errors : ["The indexer test failed."] };
+}
+
+/**
+ * Test or save an indexer. Known Cloudflare sites go through FlareSolverr from the start; any other
+ * site that comes back "blocked by CloudFlare Protection" is retried once through FlareSolverr.
+ */
+export async function submitIndexer<T>(path: "indexer" | "indexer/test", definition: string, name: string | undefined, values: Record<string, unknown>, enable = true) {
+  let via = CLOUDFLARE_DEFINITIONS.has(definition);
+  let r = await post<T>(path, await buildIndexer(definition, name, values, enable, via));
+  if (!r.ok && !via && r.errors.some(isCloudflareError)) {
+    via = true;
+    r = await post<T>(path, await buildIndexer(definition, name, values, enable, true));
+  }
+  if (!r.ok && via) r = { ok: false, errors: r.errors.map(explainFlareSolverrError) };
+  return { ...r, flaresolverr: via };
+}
+
+/** Prowlarr's errors when the proxy path fails, in words that say what happened. */
+function explainFlareSolverrError(msg: string): string {
+  if (isCloudflareError(msg)) return `${msg} FlareSolverr was used but didn't get past Cloudflare this time; this site is often flaky, so try again in a few minutes.`;
+  if (/flaresolverr|8191|proxy/i.test(msg)) return `${msg} (FlareSolverr, the Cloudflare helper, didn't answer; check it under Settings → Services.)`;
+  if (/timed? ?out|timeout/i.test(msg)) return `${msg} Going through FlareSolverr is slow and this site is often flaky; try again in a few minutes.`;
+  return msg;
 }

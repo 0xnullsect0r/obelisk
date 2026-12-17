@@ -39,6 +39,12 @@ syncs it to Radarr/Sonarr/Lidarr. Obelisk ships with none. Soulseek is pre-wired
 Tubifarry (Lidarr). Usenet: not in v1 (add SABnzbd to compose and a download client when needed).
 Slow public indexers (e.g. Internet Archive) can fail Radarr's save-time test; add them again later.
 
+Cloudflare-protected sites (1337x; any site whose test says "blocked by CloudFlare Protection") go through
+the `flaresolverr` container: the provisioner registers it in Prowlarr as indexer proxy "FlareSolverr" with
+tag `flaresolverr`, and Obelisk puts that tag on those indexers only (known ones up front, others when the
+direct test hits Cloudflare). It has no ports. 1337x stays flaky even so (Cloudflare changes its check);
+if FlareSolverr itself misbehaves: `docker compose restart flaresolverr`, logs with `logs flaresolverr`.
+
 ## Import your own files
 Drop into `/data/import/movies/<Title (Year)>/`, `/data/import/tv/<Show (Year)>/…SxxEyy…`, or
 `/data/import/music/<Artist - Album>/`. The worker adds unknown titles to Radarr/Sonarr and imports by
