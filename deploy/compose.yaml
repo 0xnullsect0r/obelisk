@@ -243,6 +243,9 @@ services:
       - /dev/obelisk-drive0-sg:/dev/sg0
     volumes:
       - ${APPDATA:-/opt/obelisk/appdata}/arm/home:/home/arm
+      # The VM's udev database: kernel uevents don't reach the container's network namespace, so ARM's
+      # pyudev lookup (disc type, label) reads the host's entry for the same major:minor instead.
+      - /run/udev:/run/udev:ro
       - ${APPDATA:-/opt/obelisk/appdata}/arm/config:/etc/arm/config
       - ${SCRATCH:-/scratch}/rips:/home/arm/raw
       - ${DATA:-/data}/import/cd:/home/arm/music
