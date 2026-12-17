@@ -63,7 +63,8 @@ export async function importDisc(id: string) {
   try { baseline = Number((arm()?.prepare("SELECT max(job_id) AS m FROM job").get() as { m?: number } | undefined)?.m ?? 0); } catch { /* no ARM db yet */ }
   setSetting(`discs.baseline.${id}`, baseline);
   await hostd("POST", "/arm/rip", { drive: id });
-  upsertDrive({ id, state: "ripping", progress: 0 });
+  // Forget the previous job, or pollArm would read its final status and end this rip at once.
+  upsertDrive({ id, state: "ripping", progress: 0, armJobId: null as unknown as number });
   openDb().prepare("INSERT INTO disc_history (drive_id, kind, label, status, started_at) VALUES (?, ?, ?, 'ripping', ?)").run(id, d.media ?? null, d.label ?? null, Date.now());
   emitDrives();
 }
