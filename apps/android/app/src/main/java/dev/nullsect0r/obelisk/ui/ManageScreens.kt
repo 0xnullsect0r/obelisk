@@ -4,7 +4,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -232,101 +235,109 @@ fun DiscsScreen(onBack: () -> Unit) {
 
 // ---------------------------------------------------------------- Settings
 
+/**
+ * Settings has two tabs. "Server" is the website's own settings (its phone layout) in a WebView:
+ * Sources, Quality, Libraries & storage, Devices, Passkeys & sessions, Backups, Services, exactly as on
+ * the web, signed in with the owner's passkey. "This phone" is what only the app can do: Set up watch
+ * (device token + Wear Data Layer), offline downloads, notifications, unpair.
+ */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    val api = Graph.requireApi()
-    val vpn = load { api.vpn() }
-    val services = load { api.services() }
-    val devices = load { api.devices() }
-    val storage = load { api.storage() }
-    val backups = load { api.backups() }
-    var refresh by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val baseUrl = Graph.session.collectAsState().value?.url
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Settings", onBack)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            listOf("Server", "This phone").forEachIndexed { i, t ->
+                val on = tab == i
+                Column(Modifier.clickable { tab = i }.padding(horizontal = 8.dp).testTag("settings-tab-$i"), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(t.uppercase(), style = ObType.label, color = if (on) Ob.c.fg else Ob.c.muted, modifier = Modifier.padding(vertical = 12.dp))
+                    Box(Modifier.height(2.dp).width(if (on) 48.dp else 0.dp).background(Ob.c.accent))
+                }
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(color = Ob.c.line)
+        when {
+            tab == 1 -> PhoneSettings()
+            baseUrl == null -> Message("Not paired.")
+            else -> ServerSettingsTab(baseUrl)
+        }
+    }
+}
+
+@Composable
+private fun ServerSettingsTab(baseUrl: String) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        if (!webViewSupportsPasskeys()) {
+            // Older WebView: the passkey sign-in can't run in the app; the browser always can.
+            Row(Modifier.fillMaxWidth().background(Ob.c.panel).padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("This phone's WebView can't use passkeys yet. Update Android System WebView, or sign in in the browser.", style = ObType.bodySmall, color = Ob.c.muted, modifier = Modifier.weight(1f))
+                TextButton({ openServerSettingsInBrowser(ctx, baseUrl) }) { Text("BROWSER", style = ObType.control, color = Ob.c.accentBright) }
+            }
+        }
+        ServerSettingsWeb(baseUrl, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PhoneSettings() {
+    val instance = Graph.session.collectAsState().value?.url
     val ctx = LocalContext.current
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     var confirmUnpair by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Settings", onBack)
-        LazyColumn(Modifier.testTag("settings")) {
-            item { Section("Sources") }
-            item {
-                val v = vpn.value
-                ListRow("VPN", v?.let { if (!it.configured) "Not configured" else if (it.on) "On" + (it.publicIp?.let { ip -> " · $ip" } ?: "") + (it.healthy?.let { h -> if (h) " · healthy" else " · unhealthy" } ?: "") else "Off (downloads use the normal network)" } ?: vpn.error ?: "…")
-            }
-            items(services.value?.services.orEmpty(), key = { "s" + it.name }) { s ->
-                ListRow(s.name, listOfNotNull(s.state, s.health, s.status).joinToString(" · "), trailing = {
-                    Text(if (s.health == "healthy" || (s.health == null && s.state == "running")) "OK" else (s.health ?: s.state ?: "?").uppercase(), style = ObType.label,
-                        color = if (s.health == "healthy" || (s.health == null && s.state == "running")) Ob.c.ok else Ob.c.crit)
-                })
-            }
-            services.error?.let { item { ListRow("Services", it) } }
-
-            item { Section("Devices") }
-            items(devices.value.orEmpty(), key = { "d" + it.id }) { d ->
-                ListRow(d.name + if (d.current) " (this phone)" else "", listOfNotNull(d.platform, d.lastSeenAt?.let { "seen " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }).joinToString(" · "))
-            }
-            item { Text("Pair or revoke devices from the web (owner only).", style = ObType.bodySmall, color = Ob.c.dim, modifier = Modifier.padding(16.dp, 8.dp)) }
-
-            item { Section("Watch") }
-            item {
-                var busy by remember { mutableStateOf(false) }
-                var result by remember { mutableStateOf<String?>(null) }
-                ListRow("Set up watch", result ?: "Gives your Wear OS watch its own access to this server (\"<phone> watch\", revocable on the web). Needs the Obelisk watch app from Google Play.",
-                    modifier = Modifier.testTag("setup-watch"),
-                    trailing = {
-                        TextButton({
-                            busy = true; result = "Setting up…"
-                            scope.launch {
-                                result = when (val r = dev.nullsect0r.obelisk.WatchSetup.setUp(ctx)) {
-                                    is dev.nullsect0r.obelisk.WatchSetup.Outcome.Done -> "Sent to ${r.watches.joinToString()} as \"${r.deviceName}\"" + if (r.confirmed) ". The watch is ready." else ". Open Obelisk on the watch."
-                                    is dev.nullsect0r.obelisk.WatchSetup.Outcome.Failed -> r.message
-                                }
-                                busy = false
-                                devices.reload()
+    LazyColumn(Modifier.fillMaxSize().testTag("settings")) {
+        item { Section("Watch") }
+        item {
+            var busy by remember { mutableStateOf(false) }
+            var result by remember { mutableStateOf<String?>(null) }
+            ListRow("Set up watch", result ?: "Gives your Wear OS watch its own access to this server (\"<phone> watch\", revocable under Server → Devices). Needs the Obelisk watch app from Google Play.",
+                modifier = Modifier.testTag("setup-watch"),
+                trailing = {
+                    TextButton({
+                        busy = true; result = "Setting up…"
+                        scope.launch {
+                            result = when (val r = dev.nullsect0r.obelisk.WatchSetup.setUp(ctx)) {
+                                is dev.nullsect0r.obelisk.WatchSetup.Outcome.Done -> "Sent to ${r.watches.joinToString()} as \"${r.deviceName}\"" + if (r.confirmed) ". The watch is ready." else ". Open Obelisk on the watch."
+                                is dev.nullsect0r.obelisk.WatchSetup.Outcome.Failed -> r.message
                             }
-                        }, enabled = !busy) { Text(if (busy) "…" else "SET UP", style = ObType.control, color = Ob.c.accentBright) }
-                    })
-            }
-
-            item { Section("Storage") }
-            items(storage.value?.disks?.entries?.toList().orEmpty(), key = { "k" + it.key }) { (path, s) ->
-                ListRow(path, "${Fmt.bytes(s.free)} free of ${Fmt.bytes(s.total)}", trailing = { Text(Fmt.percent(if (s.total > 0) s.used.toDouble() / s.total else 0.0), style = ObType.mono, color = Ob.c.dim) })
-            }
-            storage.value?.snapraid?.let { sr -> item { ListRow("SnapRAID", sr.entries.joinToString(" · ") { (k, v) -> "$k: " + ((v as? kotlinx.serialization.json.JsonObject)?.get("result")?.toString()?.trim('"') ?: v.toString().take(30)) }) } }
-
-            item { Section("Backups") }
-            items(backups.value?.runs.orEmpty().take(5), key = { "b" + it.id }) { b ->
-                ListRow(b.input ?: "backup", listOfNotNull(b.status, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(b.createdAt)), b.error).joinToString(" · "))
-            }
-            if (backups.value?.runs?.isEmpty() == true) item { ListRow("No runs recorded yet") }
-
-            item { Section("This phone") }
-            item {
-                var wifi by remember { mutableStateOf(Graph.prefs.wifiOnly) }
-                Toggle("Download on Wi-Fi only", "Offline copies wait for an unmetered network", wifi, "wifi-only") { wifi = it; Graph.prefs.wifiOnly = it; scope.launch { Graph.offline.requeueUnfinished() } }
-            }
-            item {
-                var cap by remember { mutableIntStateOf(Graph.prefs.storageCapGb) }
-                ListRow("Offline storage cap", if (cap == 0) "No cap" else "$cap GB", trailing = {
-                    Row { for (g in listOf(2, 8, 32, 0)) TextButton({ cap = g; Graph.prefs.storageCapGb = g }) { Text(if (g == 0) "∞" else "$g", style = ObType.control, color = if (cap == g) Ob.c.accentBright else Ob.c.dim) } }
+                            busy = false
+                        }
+                    }, enabled = !busy) { Text(if (busy) "…" else "SET UP", style = ObType.control, color = Ob.c.accentBright) }
                 })
-            }
-            item {
-                var on by remember { mutableStateOf(Graph.prefs.serverNotifications) }
-                Toggle("Rip and import notifications", "Checks the server every 15 minutes (no push service)", on, "notify") {
-                    on = it; Graph.prefs.serverNotifications = it; ServerNotifyWorker.apply(ctx, it)
-                    if (it && Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-            item { ListRow("Instance", Graph.session.value?.url) }
-            item { ListRow("App version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
-            item { Row(Modifier.padding(16.dp)) { SecondaryButton("Unpair this phone", danger = true) { confirmUnpair = true } } }
-            item { Spacer(Modifier.height(24.dp)) }
         }
+
+        item { Section("Downloads on this phone") }
+        item {
+            var wifi by remember { mutableStateOf(Graph.prefs.wifiOnly) }
+            Toggle("Download on Wi-Fi only", "Offline copies wait for an unmetered network", wifi, "wifi-only") { wifi = it; Graph.prefs.wifiOnly = it; scope.launch { Graph.offline.requeueUnfinished() } }
+        }
+        item {
+            var cap by remember { mutableIntStateOf(Graph.prefs.storageCapGb) }
+            ListRow("Offline storage cap", if (cap == 0) "No cap" else "$cap GB", trailing = {
+                Row { for (g in listOf(2, 8, 32, 0)) TextButton({ cap = g; Graph.prefs.storageCapGb = g }) { Text(if (g == 0) "∞" else "$g", style = ObType.control, color = if (cap == g) Ob.c.accentBright else Ob.c.dim) } }
+            })
+        }
+
+        item { Section("Notifications") }
+        item {
+            var on by remember { mutableStateOf(Graph.prefs.serverNotifications) }
+            Toggle("Rip and import notifications", "Checks the server every 15 minutes (no push service)", on, "notify") {
+                on = it; Graph.prefs.serverNotifications = it; ServerNotifyWorker.apply(ctx, it)
+                if (it && Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        item { Section("About") }
+        item { ListRow("Instance", instance) }
+        item { ListRow("App version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")") }
+        item { Row(Modifier.padding(16.dp)) { SecondaryButton("Unpair this phone", danger = true) { confirmUnpair = true } } }
+        item { Spacer(Modifier.height(24.dp)) }
     }
     if (confirmUnpair) AlertDialog(onDismissRequest = { confirmUnpair = false }, containerColor = Ob.c.panel, shape = androidx.compose.ui.graphics.RectangleShape,
         title = { Text("Unpair?", style = ObType.title, color = Ob.c.fg) },
-        text = { Text("The token is forgotten on this phone (revoke it on the web too). Downloads stay.", style = ObType.body, color = Ob.c.muted) },
+        text = { Text("The token is forgotten on this phone (revoke it under Server → Devices too). Downloads stay.", style = ObType.body, color = Ob.c.muted) },
         confirmButton = { TextButton({ confirmUnpair = false; Graph.unpaired(null) }) { Text("UNPAIR", style = ObType.control, color = Ob.c.crit) } },
         dismissButton = { TextButton({ confirmUnpair = false }) { Text("CANCEL", style = ObType.control, color = Ob.c.muted) } })
 }
