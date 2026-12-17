@@ -192,9 +192,12 @@ object WatchPlayer {
     val error = MutableStateFlow<String?>(null)
     private var connecting = false
 
-    fun connect(ctx: Context) {
+    fun connect(context: Context) {
         if (controller.value != null || connecting) return
         connecting = true
+        // The application context: the controller outlives any one activity (an activity's binding
+        // is torn down with it, and releasing it later would crash).
+        val ctx = context.applicationContext
         val f = MediaController.Builder(ctx, SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))).buildAsync()
         f.addListener({
             connecting = false

@@ -79,8 +79,10 @@ class NowPlayingTileService : TileService() {
 
     /** Play/pause/next/previous through the session (the service is running while a track is loaded). */
     private suspend fun command(id: String) {
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val c = withTimeoutOrNull(4000) { MediaController.Builder(this@NowPlayingTileService, token).buildAsync().await() } ?: return
+        // Bound through the application context: the tile service may be destroyed before release.
+        val app = applicationContext
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val c = withTimeoutOrNull(4000) { MediaController.Builder(app, token).buildAsync().await() } ?: return
         try {
             when (id) {
                 ID_TOGGLE -> if (c.playWhenReady) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
