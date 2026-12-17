@@ -77,9 +77,11 @@ case "$MODE" in
   review)
     id=$(w GET /review | j 'd["items"][0]["id"] if d["items"] else ""')
     [ -n "$id" ] || { bad "nothing in Review"; exit 1; }
-    w POST "/review/$id" "{\"type\":\"movie\",\"title\":\"${TITLE:?set TITLE}\",\"year\":${YEAR:-null}}" >/dev/null && ok "Review item $id named ${TITLE} (${YEAR:-})"
+    w POST "/review/$id" "{\"type\":\"movie\",\"title\":\"${TITLE:?set TITLE}\",\"year\":${YEAR:-null}}" >/dev/null && ok "Review item $id named ${TITLE} (${YEAR:-})" || bad "naming Review item $id failed (worker log has the reason)"
     sleep 60
-    ls -d "/data/media/movies/${TITLE}"* >/dev/null 2>&1 && ok "moved into /data/media/movies" || bad "not found under /data/media/movies"
+    f=$(find "/data/media/movies/" -path "*${TITLE}*" -name '*.mkv' -newer "$marker" 2>/dev/null | head -1)
+    [ -z "$f" ] && f=$(find "/data/media/movies/" -path "*${TITLE}*" -name '*.mkv' 2>/dev/null | head -1)
+    [ -n "$f" ] && ok "moved into the library: ${f#/data/media/}" || bad "no ${TITLE} MKV under /data/media/movies"
     ;;
   *) echo "usage: disc-test.sh cd|dvd|review" >&2; exit 2 ;;
 esac

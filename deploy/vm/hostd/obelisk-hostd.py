@@ -156,8 +156,9 @@ def set_vpn(on):
 def arm_rip(drive):
     if drive not in DRIVES:
         return 400, {"error": "unknown drive"}
-    # ARM's container entry for a udev event (same thing its own udev rule runs inside the container).
-    code, out = run(["docker", "exec", "-d", "obelisk-arm-1", "/opt/arm/scripts/docker/docker_arm_wrapper.sh",
+    # ARM's container entry for a udev event, as its own udev rule runs it: as the arm user (uid 1500), so the
+    # rips it writes under /data/import are owned by obelisk and the worker can move them into the library.
+    code, out = run(["docker", "exec", "-d", "-u", "arm", "obelisk-arm-1", "/opt/arm/scripts/docker/docker_arm_wrapper.sh",
                      ARM_DEVICE[drive]], 60)
     return (200 if code == 0 else 500), {"started": code == 0, "log": out}
 
