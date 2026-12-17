@@ -34,7 +34,14 @@ object WatchSetup {
         // Watches with the Obelisk watch app (it declares the capability), else any connected watch.
         val withApp = runCatching {
             Wearable.getCapabilityClient(ctx).getCapability(WatchHandover.CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes.toList()
-        }.getOrElse { return Outcome.Failed("Couldn't reach the Wear OS service: ${it.message}") }
+        }.getOrElse {
+            // 17 (API_NOT_CONNECTED): no Wear OS companion app / no watch ever paired with this phone.
+            return Outcome.Failed(
+                if ((it as? com.google.android.gms.common.api.ApiException)?.statusCode == 17)
+                    "This phone has no watch set up. Pair your watch in its Wear OS app (Pixel Watch, Galaxy Wearable…) first, or use Pair with a code on the watch."
+                else "Couldn't reach the Wear OS service: ${it.message}",
+            )
+        }
         if (withApp.isEmpty()) {
             val any = runCatching { Wearable.getNodeClient(ctx).connectedNodes.await() }.getOrDefault(emptyList())
             return Outcome.Failed(
