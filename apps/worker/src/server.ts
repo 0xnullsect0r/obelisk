@@ -1,7 +1,7 @@
 // Internal HTTP API for obelisk-web (bearer OBELISK_INTERNAL_TOKEN), backend webhooks (HMAC path token),
 // and the disc agent (udev hook, published on 127.0.0.1:8099 only).
 import http from "node:http";
-import { hostd, openDb, backends, OBELISK_VERSION } from "@obelisk/backends";
+import { hostd, openDb, backends, slskd, OBELISK_VERSION } from "@obelisk/backends";
 import { downloads, vpnState, downloadAction } from "./downloads.ts";
 import * as discs from "./discs.ts";
 import { subscribe } from "./events.ts";
@@ -29,9 +29,10 @@ const send = (res: http.ServerResponse, status: number, body: unknown) => {
 
 // --- internal API -----------------------------------------------------------------------------------
 route("GET", /^\/status$/, async () => {
-  const [h, vpn] = await Promise.all([hostd<any>("GET", "/status").catch((e) => ({ error: e.message })), vpnState()]);
+  const [h, vpn, sl] = await Promise.all([hostd<any>("GET", "/status").catch((e) => ({ error: e.message })), vpnState(),
+    slskd<{ state?: string; isLoggedIn?: boolean }>("GET", "server").catch(() => null)]);
   const steps = openDb().prepare("SELECT step, status, detail, changed, at FROM provision_steps ORDER BY rowid").all();
-  return { provision: steps, services: h.containers ?? [], disks: h.disks ?? {}, snapraid: h.snapraid ?? {}, backups: h.backups ?? {}, vpn, updates: lastUpdates(), version: OBELISK_VERSION };
+  return { provision: steps, services: h.containers ?? [], disks: h.disks ?? {}, snapraid: h.snapraid ?? {}, backups: h.backups ?? {}, vpn, soulseek: sl ? { loggedIn: !!sl.isLoggedIn, state: sl.state ?? null } : null, updates: lastUpdates(), version: OBELISK_VERSION };
 });
 route("GET", /^\/downloads$/, async () => ({ items: await downloads(), vpn: await vpnState() }));
 route("POST", /^\/downloads\/(qbit|slskd|radarr|sonarr|lidarr)\/([^/]+)\/(pause|resume|remove|retry)$/, async (m) => { await downloadAction(m[1], decodeURIComponent(m[2]), m[3]); return { ok: true }; });

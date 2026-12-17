@@ -6,7 +6,7 @@ import { api, ApiError, useApi } from "@/lib/client";
 import type { VpnState } from "@/lib/types";
 
 interface Indexer { id: number; name: string; protocol: string | null; enabled: boolean; privacy: string | null; definition: string | null }
-interface SourcesData { indexers: Indexer[]; soulseek: { state: string | null; health: string | null; status: string | null } | null; vpn: VpnState | null }
+interface SourcesData { indexers: Indexer[]; soulseek: { state: string | null; health: string | null; status: string | null; loggedIn?: boolean | null; network?: string | null } | null; vpn: VpnState | null }
 interface Def { definition: string; name: string; protocol: string | null; privacy: string | null; description: string | null }
 interface Field { name: string; label: string; type: string; value: unknown; help: string | null; advanced: boolean; secret: boolean; options: { value: unknown; name: string }[] | null }
 
@@ -191,7 +191,7 @@ export function Sources() {
       </div>
       <Rule label="Soulseek" />
       <p className="text-paper">
-        {d?.soulseek ? `slskd is ${d.soulseek.state ?? "unknown"}${d.soulseek.health ? ` (${d.soulseek.health})` : ""}. Lidarr searches Soulseek for albums through Tubifarry.` : "slskd state unknown."}
+        {d?.soulseek ? `slskd is ${d.soulseek.state ?? "unknown"}${d.soulseek.health ? ` (${d.soulseek.health})` : ""}; ${d.soulseek.loggedIn ? "signed in to the Soulseek network" : d.soulseek.loggedIn === false ? `not signed in to the Soulseek network (${d.soulseek.network ?? "unknown"})` : "network state unknown"}. Lidarr searches Soulseek for albums through Tubifarry.` : "slskd state unknown."}
       </p>
       <Rule label="VPN" />
       <div className="flex flex-wrap items-center gap-4">

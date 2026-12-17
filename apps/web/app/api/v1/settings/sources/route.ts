@@ -16,7 +16,8 @@ export const GET = route({ auth: "owner" }, async () => {
     indexers: indexers.map((i) => ({ id: i.id, name: i.name, protocol: i.protocol ?? null, enabled: i.enable, privacy: i.privacy ?? null, definition: i.definitionName ?? i.implementationName ?? null, priority: i.priority ?? null })),
     soulseek: (() => {
       const s = status?.services?.find((c) => c.Service === "slskd");
-      return s ? { state: s.State ?? null, health: s.Health ?? null, status: s.Status ?? null } : null;
+      const net = (status as { soulseek?: { loggedIn: boolean; state: string | null } | null } | null)?.soulseek ?? null;
+      return s ? { state: s.State ?? null, health: s.Health ?? null, status: s.Status ?? null, loggedIn: net?.loggedIn ?? null, network: net?.state ?? null } : null;
     })(),
     vpn: status?.vpn ?? null,
   });
