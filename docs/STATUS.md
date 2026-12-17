@@ -21,4 +21,4 @@ Milestones from PLAN.md §16, what was verified, and what is still open.
 
 - Hardening pass (2026-12-16, v0.1.1–v0.1.3): the node runs pinned GHCR releases (`update-node.sh` checks out the same tag); the VM writes backups as an unprivileged host user instead of root; real SMART from the Proxmox host (QEMU only reports a fake PASSED); Soulseek sign-in state in Sources; dead NPM host `nextcloud.nullsect0r.dev` removed (backup first, PLAN §11.6); `.env.example` passes compose config; display fixes (SnapRAID, init container, Next up). Live checks green: every page clean on desktop + phone (`crawl-live.mjs`), M4 18/18, M6 queue, device-token scoping/CSRF/revoke, provisioner idempotent, VPN on/kill-switch/off.
 
-Open items: M7 disc runs; phone passkey; Pass vault `Obelisk` (items live in vault Aetheris as "Obelisk: …"); Play review outcome.
+Open items (all need Ari): M7 disc runs (`deploy/tools/disc-test.sh`); phone passkey; sharing the Pass vault `Obelisk` (items live in vault Aetheris as "Obelisk: …"); Google's closed-test review. Stretch goals not built: Cast, the internal SATA DVD drive.
