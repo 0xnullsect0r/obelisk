@@ -21,10 +21,12 @@ qm set 120 --ide2 local-lvm:cloudinit --boot order=scsi0 --ciuser aric --sshkeys
 ```
 
 Backups on the host: Proxmox job `obelisk-weekly` (Sun 02:30, VM 120 to `sda`, keep 4; media disks are
-`backup=0`). restic repository `/mnt/pve/sda/obelisk-restic`, reached by the VM over sftp with a key that
-is restricted to `sftp-server` in `/root/.ssh/authorized_keys`.
+`backup=0`). restic repository `/mnt/pve/sda/obelisk-restic`, owned by the unprivileged host user
+`obelisk-backup` (home `/var/lib/obelisk-backup`); the VM reaches it over sftp with a key restricted to
+`sftp-server` in that user's `authorized_keys`, so a compromised VM can't write anywhere else on the host
+(it used to be root's key until 2026-12-16).
 
-Rollback: `qm stop 120 && qm destroy 120`, remove the job (`pvesh delete /cluster/backup/obelisk-weekly`)
+Rollback: `qm stop 120 && qm destroy 120`, remove the job (`pvesh delete /cluster/backup/obelisk-weekly`), `userdel -r obelisk-backup`
 and the restic key line.
 
 Off-box copy: `/usr/local/sbin/obelisk-offbox` + `obelisk-offbox.timer` (daily 06:00) on the host rsyncs the
