@@ -33,7 +33,7 @@ function cmp(a: string, b: string): number {
 export function newestTag(current: string, tags: string[]): string | null {
   if (!/\d/.test(current) || /^(latest|nightly|stable|dev|lts)$/.test(current)) return null;
   const shape = SHAPE(current);
-  const same = tags.filter((t) => SHAPE(t) === shape);
+  const same = tags.filter((t) => SHAPE(t) === shape && !/(develop|nightly|beta|rc|alpha)/i.test(t) === !/(develop|nightly|beta|rc|alpha)/i.test(current));
   const best = same.sort(cmp).pop();
   return best && cmp(best, current) > 0 ? best : null;
 }

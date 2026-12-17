@@ -60,12 +60,17 @@ def vpn_on():
 
 
 def status():
-    code, out = run(compose("ps", "--all", "--format", "json"), 60)
+    code, out = run_stdout(compose("ps", "--all", "--format", "json"), 60)   # full output: run() keeps only the tail
     containers = []
     for line in out.splitlines():
         line = line.strip()
-        if line.startswith("{"):
-            c = json.loads(line)
+        if line.startswith("["):
+            rows = json.loads(line)
+        elif line.startswith("{"):
+            rows = [json.loads(line)]
+        else:
+            continue
+        for c in rows:
             containers.append({k: c.get(k) for k in ("Service", "State", "Health", "Image", "Status")})
     disks = {}
     for m in ("/data", "/scratch", "/fast", "/opt/obelisk/appdata", "/"):
