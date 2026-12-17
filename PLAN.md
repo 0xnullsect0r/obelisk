@@ -245,3 +245,34 @@ PLAN.md
 - Accent: magenta `#D9469A` / `#F07AB8` (re-measure). Licence: ACSL v1.4. Android package `dev.nullsect0r.obelisk`.
 - Defaults accepted: Seerr dropped, stock Jellyfin apps not proxied, Navidrome/Subsonic later, internal SATA DVD and Cast are stretch goals, NextCloud VM 117 deleted after a content check (ask once if anything personal turns up), `/opt/minerig` only reported.
 - Standing: every credential goes into Proton Pass via `pass-cli`, never into chat or the repo. Back up NPM before touching it.
+
+## 19. Wear OS watch app: music player (added 2026-12-17, Ari)
+
+Built the same way as the Aetheris watch app (`~/Projects/aetheris-app`: `apps/android/wear`, `docs/wear.md`):
+a separate **`wear` module** in `apps/android` (same applicationId `dev.nullsect0r.obelisk`, same upload key,
+`uses-feature android.hardware.type.watch`, standalone), native **Compose for Wear OS** (Horologist where it
+helps), same accent (#D9469A / #F07AB8), dark, IBM Plex, the Obelisk mark as the icon. Wear OS 3+.
+
+- **Pairing:** (a) phone app → Settings → **Set up watch**: the phone asks the server for a new device token
+  for "<phone> watch" (its own revocable device, scoped like a phone) and hands it to the watch over the Wear
+  Data Layer (same signing key required); (b) on the watch, **Pair with a code**: instance URL + the pairing
+  code from web Settings → Devices (works for GitHub/sideloaded builds). A revoked token returns the watch to
+  pairing.
+- **Browse:** Artists → albums → tracks, Albums, Playlists, Downloads, plus Recently played; rotary-scroll lists.
+- **Offline:** "Download to watch" on an album or playlist, fetched from the server's `/api/v1/offline`
+  (`music-aac` or `music-opus` profile, or the original if small), WorkManager queue (Wi-Fi/charging-preferred,
+  storage cap in watch Settings), Downloads list with remove. Plays with no phone and no network.
+- **Playback:** Media3 ExoPlayer in a `MediaSessionService` (background playback, ongoing activity), output to
+  Bluetooth headphones; the watch speaker is the fallback only when no Bluetooth headset is connected (Wear's
+  `audio output switcher` prompt when none is). Streams from the server when online (HLS/progressive through
+  `/api/v1/stream`), local files when downloaded. Now Playing with play/pause, next/previous, seek, volume
+  (crown), queue (reorder/skip), shuffle/repeat. Positions report back like the phone app.
+- **Surfaces:** a **tile** (now playing + play/pause/next, or "Play a download" when idle) and a
+  **complication** (now playing title / short text; tap opens the app).
+- **Release:** a Wear OS form factor in the **closed test** (Play's watch track), alongside the phone build.
+  No production, no tester recruiting (Ari, 2026-12-17). Signed AAB uploaded with `apps/android/store/play.mjs`.
+- **Acceptance (M11):** on a Wear OS emulator (API 33+) paired to a phone emulator: Set up watch works, Pair with
+  a code works, browse artists/albums/playlists, stream a track, download an album and a playlist, play them in
+  airplane mode through a (virtual) Bluetooth headset or the speaker fallback, background playback with the
+  ongoing-activity chip, tile + complication show the current track, revoking the watch device returns it to
+  pairing. `docs/wear.md` written. Watch AAB in the closed test (Wear track).
