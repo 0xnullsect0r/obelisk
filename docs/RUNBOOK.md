@@ -20,8 +20,9 @@ transcodes). Ari never needs a backend UI; for break-glass use `ssh obelisk` and
 | Logs | `sudo docker compose -f /opt/obelisk/compose.yaml logs -f obelisk-worker` (`journalctl -u obelisk-hostd` for the host agent) |
 
 ## Secrets (Proton Pass)
-All values live in Pass (currently vault **Aetheris**, items titled `Obelisk: <service>`; move to vault
-`Obelisk` when it is shared with the writer agent, then drop `VAULT`/`PREFIX` below).
+All values live in Pass, vault **Aetheris**, items titled `Obelisk: <service>` (final home; there is no
+separate Obelisk vault). Ari's own sign-in passkey is a different thing: it lives in his Personal vault
+(item "Obelisk") and syncs to his phone through Proton Pass, so no second passkey is needed.
 
 ```sh
 PASS_CLI=pass-cli VAULT=Aetheris PREFIX="Obelisk: " deploy/secrets.sh init          # create missing items only
