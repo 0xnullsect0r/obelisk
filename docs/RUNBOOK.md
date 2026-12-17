@@ -48,6 +48,11 @@ Import this disc. Unidentified rips → Review. ARM's log tail is on the Discs p
 vendor unlock on every attach: udev runs `obelisk-superdrive-unlock` (`journalctl -t obelisk-superdrive`
 should show `SCSI Status: Good` after each boot).
 
+**Disc acceptance test** (one command per disc; it says when to insert): `ssh obelisk 'sudo bash -s cd' <
+deploy/tools/disc-test.sh` for an audio CD (auto mode), `… -s dvd` for a DVD (manual Import), and
+`TITLE='…' YEAR=… … -s review` to name an unidentified rip from Review. It prints PASS/FAIL per check and
+restores the auto-archive setting.
+
 **Rotate the MakeMKV key**: ARM fetches the public beta key itself. For a purchased key: put it in Pass
 (`Obelisk: makemkv`, field `key`), `secrets.sh push obelisk`, recreate `arm`.
 
