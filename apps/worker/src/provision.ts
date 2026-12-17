@@ -195,13 +195,14 @@ async function prowlarrQbit() {
 // FlareSolverr (compose service "flaresolverr") as a Prowlarr indexer proxy. Prowlarr only sends an indexer
 // through a proxy that shares one of its tags, so the proxy carries the "flaresolverr" tag and Settings →
 // Sources puts that tag on Cloudflare-protected indexers (1337x and the like); every other indexer goes direct.
+// 1337x's challenge took 100-125 s to solve on the node (2026-12-17), so the default 60 s timeout never passes.
 export const FLARESOLVERR_TAG = "flaresolverr";
 async function prowlarrFlareSolverr() {
   let changed = false;
   let tag = (await arr<{ id: number; label: string }[]>("prowlarr", "GET", "tag")).find((t) => t.label === FLARESOLVERR_TAG);
   if (!tag) { tag = await arr<{ id: number; label: string }>("prowlarr", "POST", "tag", { body: { label: FLARESOLVERR_TAG } }); changed = true; }
   changed = (await ensureProvider("prowlarr", "indexerProxy", "FlareSolverr", "FlareSolverr",
-    { host: "http://flaresolverr:8191/", requestTimeout: 60 }, { tags: [tag.id] })) || changed;
+    { host: "http://flaresolverr:8191/", requestTimeout: 180 }, { tags: [tag.id] })) || changed;
   return { changed };
 }
 

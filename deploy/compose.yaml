@@ -170,6 +170,7 @@ services:
       TZ: ${TZ:-Etc/UTC}
       LOG_LEVEL: info
     mem_limit: 2g                # Chromium; it is restarted rather than left to eat the VM
+    shm_size: 1g                 # Docker's 64 MB /dev/shm crashes Chromium tabs mid-challenge
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8191/health"]
       interval: 1m

@@ -75,15 +75,22 @@ export async function buildIndexer(definition: string, name: string | undefined,
  * POST an indexer body to Prowlarr ("indexer/test" or "indexer", both validate by testing the site).
  * Raw fetch so Prowlarr's validation messages (a JSON array on 400) reach the owner in full.
  */
-async function post<T>(path: string, body: Schema): Promise<{ ok: true; data: T } | { ok: false; errors: string[] }> {
+async function post<T>(path: string, body: Schema, slow: boolean): Promise<{ ok: true; data: T } | { ok: false; errors: string[] }> {
   const ep = arrEndpoint("prowlarr");
+  // Through FlareSolverr one solve can take its full request timeout and Prowlarr retries, so allow longer.
+  const timeoutMs = slow ? 400000 : 90000;   // one solve ≈ 2 min, FlareSolverr limit 180 s, Prowlarr retries once
+  let timedOut = false;
   const res = await fetch(new URL(path, ep.baseUrl), {
     method: "POST",
     headers: { ...ep.headers, "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify(body),
-    // FlareSolverr's own timeout is 60 s; Prowlarr may try more than one site URL.
-    signal: AbortSignal.timeout(150000),
-  }).catch(() => null);
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch((e: unknown) => { timedOut = (e as Error)?.name === "TimeoutError"; return null; });
+  if (!res && timedOut) {
+    return { ok: false, errors: [slow
+      ? `No answer from the site within ${timeoutMs / 1000} seconds: FlareSolverr was still trying to get past Cloudflare's check. This site is often flaky; try again in a few minutes.`
+      : `No answer from the site within ${timeoutMs / 1000} seconds; it may be down or very slow. Try again later.`] };
+  }
   if (!res) throw new HttpError(503, "Prowlarr is unavailable", { service: "prowlarr" });
   if (res.ok) return { ok: true, data: (await res.json().catch(() => null)) as T };
   if (res.status !== 400) throw new HttpError(502, "Prowlarr is unavailable", { service: "prowlarr" });
@@ -98,10 +105,10 @@ async function post<T>(path: string, body: Schema): Promise<{ ok: true; data: T 
  */
 export async function submitIndexer<T>(path: "indexer" | "indexer/test", definition: string, name: string | undefined, values: Record<string, unknown>, enable = true) {
   let via = CLOUDFLARE_DEFINITIONS.has(definition);
-  let r = await post<T>(path, await buildIndexer(definition, name, values, enable, via));
+  let r = await post<T>(path, await buildIndexer(definition, name, values, enable, via), via);
   if (!r.ok && !via && r.errors.some(isCloudflareError)) {
     via = true;
-    r = await post<T>(path, await buildIndexer(definition, name, values, enable, true));
+    r = await post<T>(path, await buildIndexer(definition, name, values, enable, true), true);
   }
   if (!r.ok && via) r = { ok: false, errors: r.errors.map(explainFlareSolverrError) };
   return { ...r, flaresolverr: via };
@@ -111,6 +118,6 @@ export async function submitIndexer<T>(path: "indexer" | "indexer/test", definit
 function explainFlareSolverrError(msg: string): string {
   if (isCloudflareError(msg)) return `${msg} FlareSolverr was used but didn't get past Cloudflare this time; this site is often flaky, so try again in a few minutes.`;
   if (/flaresolverr|8191|proxy/i.test(msg)) return `${msg} (FlareSolverr, the Cloudflare helper, didn't answer; check it under Settings → Services.)`;
-  if (/timed? ?out|timeout/i.test(msg)) return `${msg} Going through FlareSolverr is slow and this site is often flaky; try again in a few minutes.`;
+  if (/timed? ?out|timeout|unavailable/i.test(msg)) return `${msg} (This went through FlareSolverr, which timed out solving Cloudflare's check.) Going through FlareSolverr is slow and this site is often flaky; try again in a few minutes.`;
   return msg;
 }
