@@ -13,6 +13,8 @@ RUN pnpm install --frozen-lockfile --prod --filter @obelisk/worker...
 FROM node:${NODE_VERSION}-trixie-slim
 ARG OBELISK_VERSION=dev
 ENV NODE_ENV=production OBELISK_VERSION=${OBELISK_VERSION}
+# ffmpeg: lossless remux of offline transcodes so phones and watches can seek them
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN groupadd -g 1500 obelisk && useradd -u 1500 -g 1500 -M -d /app -s /usr/sbin/nologin obelisk
 WORKDIR /app
 COPY --from=deps /app ./

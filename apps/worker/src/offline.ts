@@ -1,6 +1,7 @@
 // Offline copies for the Android app: original file or a Jellyfin server-side transcode, cached on
 // /scratch/offline and processed one at a time (the CPU is the constraint).
 import fs from "node:fs";
+import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { backends, jellyfin, jellyfinOwner, openDb } from "@obelisk/backends";
@@ -34,6 +35,22 @@ export function offlineJob(id: number) {
   return { status: j.status, progress: res.progress ?? (j.status === "done" ? 1 : 0), file: res.file, size: res.size, error: j.error ?? undefined };
 }
 
+/** Jellyfin's live transcodes are written as a stream: fragmented MP4 / MKV without cues, so players can't seek
+ * or know the length. A lossless remux (-c copy) writes the index (and moves the MP4 index to the front). */
+function remux(src: string, dst: string, ext: string): Promise<void> {
+  const args = ["-v", "error", "-y", "-i", src, "-map", "0", "-c", "copy", ...(ext === "m4a" || ext === "mp4" ? ["-movflags", "+faststart"] : []), "-f", ext === "m4a" ? "ipod" : ext === "mkv" ? "matroska" : ext === "ogg" ? "ogg" : ext, dst + ".remux"];
+  return new Promise((resolve, reject) => {
+    const ff = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    ff.stderr.on("data", (c) => { err += c; });
+    ff.on("error", reject);
+    ff.on("close", (code) => {
+      if (code === 0) { fs.renameSync(dst + ".remux", dst); fs.unlinkSync(src); resolve(); }
+      else { fs.rmSync(dst + ".remux", { force: true }); reject(new Error(`remux failed: ${err.slice(-200)}`)); }
+    });
+  });
+}
+
 let draining = false;
 async function drain() {
   if (draining) return;
@@ -64,7 +81,8 @@ async function drain() {
           if (total && Date.now() - lastEmit > 2000) { lastEmit = Date.now(); db.prepare("UPDATE jobs SET result = ? WHERE id = ?").run(JSON.stringify({ progress: done / total }), j.id); }
         });
         await pipeline(body, fs.createWriteStream(file + ".part"));
-        fs.renameSync(file + ".part", file);
+        if (p.ext) await remux(file + ".part", file, ext);   // live transcodes arrive without a seek index
+        else fs.renameSync(file + ".part", file);
         const size = fs.statSync(file).size;
         db.prepare("UPDATE jobs SET status = 'done', finished_at = ?, result = ? WHERE id = ?").run(Date.now(), JSON.stringify({ progress: 1, file: `${j.id}.${ext}`, size }), j.id);
         emit("job", { id: j.id, kind: "offline", status: "done" });
@@ -80,7 +98,7 @@ async function drain() {
 
 /** Keep the cache under its cap, oldest first. Jobs whose file is gone are marked expired. */
 function prune() {
-  const files = fs.readdirSync(OFFLINE_DIR).filter((f) => !f.endsWith(".part")).map((f) => ({ f, s: fs.statSync(`${OFFLINE_DIR}/${f}`) })).sort((a, b) => a.s.mtimeMs - b.s.mtimeMs);
+  const files = fs.readdirSync(OFFLINE_DIR).filter((f) => !f.endsWith(".part") && !f.endsWith(".remux")).map((f) => ({ f, s: fs.statSync(`${OFFLINE_DIR}/${f}`) })).sort((a, b) => a.s.mtimeMs - b.s.mtimeMs);
   let total = files.reduce((n, x) => n + x.s.size, 0);
   for (const x of files) {
     if (total <= MAX_CACHE_BYTES) break;
