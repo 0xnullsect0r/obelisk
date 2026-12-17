@@ -186,10 +186,29 @@ paths:
         "201": { description: Created, content: { application/json: { schema: { type: object, required: [token, deviceId], properties: { token: { type: string, description: "256-bit bearer token, shown once (stored hashed)" }, deviceId: { type: string } } } } } }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+  /devices/watch:
+    post:
+      tags: [devices]
+      summary: "Set up this phone's watch (device token only): a new device for it, returned once"
+      description: >-
+        The phone app's Settings → Set up watch. Creates a child device "<phone name> watch" (platform
+        `wear`, `parentId` = the calling device) and returns its token once (stored hashed); the phone
+        hands it to the watch over the Wear Data Layer. One active watch per phone: calling it again
+        revokes the previous watch. The watch token has the same scope as any device token and gets
+        403 here (no grandchildren); the owner's session gets 403 (the web pairs devices with codes).
+        Revoking the phone (DELETE /devices/{id}) revokes its watch too. Device tokens still can't
+        create pairing codes.
+      security: [{ device: [] }]
+      x-rate-limit: 10 per 10 min per address
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [token, deviceId, name], properties: { token: { type: string, description: "256-bit bearer token for the watch, shown once (stored hashed)" }, deviceId: { type: string }, name: { type: string, example: "Pixel 9 watch" } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /devices/{id}:
     delete:
       tags: [devices]
-      summary: Revoke a device (owner only); its next request gets 401
+      summary: Revoke a device (owner only); its next request gets 401. Revoking a phone also revokes its watch
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses: { "200": { $ref: "#/components/responses/Ok" }, "404": { $ref: "#/components/responses/Error" } }
@@ -550,7 +569,7 @@ paths:
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: __Host-obelisk, description: "Owner session (web). Mutations also need a same-origin Origin header." }
-    device: { type: http, scheme: bearer, description: "Device token from POST /devices/claim" }
+    device: { type: http, scheme: bearer, description: "Device token from POST /devices/claim (or, for a watch, POST /devices/watch)" }
   parameters:
     ItemId: { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-fA-F-]{32,36}$" } }
   responses:
@@ -563,7 +582,7 @@ components:
     Millis: { type: integer, description: "Unix time in milliseconds" }
     MillisOrNull: { type: [integer, "null"] }
     Error: { type: object, required: [error], properties: { error: { type: string }, service: { type: string }, issues: { type: array, items: { type: object } } } }
-    Device: { type: object, properties: { id: { type: string }, name: { type: string }, platform: { type: [string, "null"] }, createdAt: { $ref: "#/components/schemas/Millis" }, lastSeenAt: { $ref: "#/components/schemas/MillisOrNull" }, current: { type: boolean } } }
+    Device: { type: object, properties: { id: { type: string }, name: { type: string }, platform: { type: [string, "null"] }, createdAt: { $ref: "#/components/schemas/Millis" }, lastSeenAt: { $ref: "#/components/schemas/MillisOrNull" }, current: { type: boolean }, parentId: { type: [string, "null"], description: "For a watch: the phone that set it up" } } }
     Items: { type: array, items: { $ref: "#/components/schemas/LibraryItem" } }
     LibraryItem:
       type: object

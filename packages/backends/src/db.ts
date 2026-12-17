@@ -41,6 +41,10 @@ const MIGRATIONS: string[] = [
      guess TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, resolved_at INTEGER);
    CREATE TABLE IF NOT EXISTS events (
      id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);`,
+  // 2: a watch is a child device of the phone that set it up (POST /api/v1/devices/watch); revoking
+  // the phone revokes its watch. NULL for every device paired with a code.
+  `ALTER TABLE devices ADD COLUMN parent_id TEXT REFERENCES devices(id);
+   CREATE INDEX IF NOT EXISTS devices_parent ON devices(parent_id);`,
 ];
 
 let db: DatabaseSync | null = null;

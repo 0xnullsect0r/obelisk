@@ -175,7 +175,7 @@ export function Storage() {
 }
 
 /* ---------------------------------------------------------------- Devices */
-interface Device { id: string; name: string; platform: string | null; createdAt: number; lastSeenAt: number | null }
+interface Device { id: string; name: string; platform: string | null; createdAt: number; lastSeenAt: number | null; parentId?: string | null }
 interface Pair { code: string; url: string; qr: string; expiresAt: number }
 
 export function Devices() {
@@ -218,7 +218,7 @@ export function Devices() {
             {list.data.items.map((d) => (
               <tr key={d.id}>
                 <td>{d.name}</td><td className="font-mono text-xs uppercase">{d.platform}</td><td>{ago(d.createdAt)}</td><td>{ago(d.lastSeenAt)}</td>
-                <td className="num"><button className="btn btn-danger btn-sm" onClick={() => confirm(`Revoke ${d.name}?`) && a.run(async () => { await api(`/devices/${d.id}`, { method: "DELETE" }); await list.reload(); })}>Revoke</button></td>
+                <td className="num"><button className="btn btn-danger btn-sm" onClick={() => confirm(list.data!.items.some((w) => w.parentId === d.id) ? `Revoke ${d.name} and its watch?` : `Revoke ${d.name}?`) && a.run(async () => { await api(`/devices/${d.id}`, { method: "DELETE" }); await list.reload(); })}>Revoke</button></td>
               </tr>
             ))}
           </tbody>
