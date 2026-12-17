@@ -107,6 +107,15 @@ export function Quality() {
 /* ---------------------------------------------------------------- Storage */
 interface StorageData { disks: Record<string, { total: number; used: number; free: number }> | null; snapraid: Record<string, unknown> | null; smart: unknown; libraries: { name: string; type: string | null; paths: string[] }[] | null }
 
+/** One SnapRAID run ({op, result, detail, at}) as text: "ok · Nothing to do · 3 h ago". */
+function snapLine(v: unknown): string {
+  if (v && typeof v === "object") {
+    const r = v as { result?: string; detail?: string; at?: string };
+    return [r.result, r.detail, r.at ? ago(Date.parse(r.at)) : null].filter(Boolean).join(" · ");
+  }
+  return typeof v === "number" && v > 1e12 ? ago(v) : String(v);
+}
+
 export function Storage() {
   const s = useApi<StorageData>("/settings/storage");
   const d = s.data;
@@ -133,7 +142,7 @@ export function Storage() {
       {d?.snapraid && Object.keys(d.snapraid).length ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
           {Object.entries(d.snapraid).map(([k, v]) => (
-            <div key={k} className="contents"><dt className="label">{k}</dt><dd className="m-0 font-mono">{typeof v === "number" && v > 1e12 ? ago(v) : String(v)}</dd></div>
+            <div key={k} className="contents"><dt className="label">{k}</dt><dd className="m-0 font-mono">{snapLine(v)}</dd></div>
           ))}
         </dl>
       ) : <p className="text-label">No SnapRAID sync recorded yet.</p>}
