@@ -1,5 +1,5 @@
 import "server-only";
-import { backends, jellyfinAuthHeader, jellyfinOwner } from "@obelisk/backends";
+import { backends, jellyfinAuthHeader, jellyfinOwner, ownerDeviceId } from "@obelisk/backends";
 import { rewritePlaylist, stripSecrets } from "./hls";
 
 /** Raw fetch to Jellyfin as the owner (no body timeout: streams run as long as they run). */
@@ -7,7 +7,7 @@ export async function jfFetch(pathAndQuery: string, init: { method?: string; hea
   const base = backends.jellyfin().url.replace(/\/+$/, "");
   const go = async (force: boolean) => {
     const a = await jellyfinOwner(force);
-    const headers: Record<string, string> = { authorization: jellyfinAuthHeader(a.AccessToken, "obelisk-owner") };
+    const headers: Record<string, string> = { authorization: jellyfinAuthHeader(a.AccessToken, ownerDeviceId()) };
     for (const [k, v] of Object.entries(init.headers ?? {})) if (v) headers[k] = v;
     return fetch(`${base}/${pathAndQuery.replace(/^\/+/, "")}`, { method: init.method ?? "GET", headers, body: init.body, signal: init.signal, redirect: "follow" });
   };

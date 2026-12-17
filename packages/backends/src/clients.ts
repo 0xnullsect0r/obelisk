@@ -7,6 +7,11 @@ import { backends } from "./config.ts";
 export const OBELISK_VERSION = process.env.OBELISK_VERSION ?? "0.1.0";
 
 // --- Jellyfin -------------------------------------------------------------------------------------
+// Jellyfin keeps one token per DeviceId: if web and worker (or a one-off script) signed in with the same id,
+// each login revoked the other's token and requests failed with 401 ("library isn't reachable").
+const ROLE = process.env.OBELISK_ROLE ?? (process.env.NEXT_RUNTIME ? "web" : "worker");
+export const ownerDeviceId = () => `obelisk-${ROLE}-owner`;
+
 export function jellyfinAuthHeader(token?: string, deviceId = "obelisk-server"): string {
   const parts = [`Client="Obelisk"`, `Device="Obelisk"`, `DeviceId="${deviceId}"`, `Version="${OBELISK_VERSION}"`];
   if (token) parts.push(`Token="${token}"`);
@@ -25,7 +30,7 @@ let ownerAuth: JfAuth | null = null;
 export async function jellyfinOwner(force = false): Promise<JfAuth> {
   if (!ownerAuth || force) {
     const c = backends.jellyfin();
-    ownerAuth = await jellyfinLogin(c.ownerUser, c.ownerPassword, "obelisk-owner");
+    ownerAuth = await jellyfinLogin(c.ownerUser, c.ownerPassword, ownerDeviceId());
   }
   return ownerAuth;
 }
@@ -33,7 +38,7 @@ let adminAuth: JfAuth | null = null;
 export async function jellyfinAdmin(force = false): Promise<JfAuth> {
   if (!adminAuth || force) {
     const c = backends.jellyfin();
-    adminAuth = await jellyfinLogin(c.adminUser, c.adminPassword, "obelisk-admin");
+    adminAuth = await jellyfinLogin(c.adminUser, c.adminPassword, `obelisk-${ROLE}-admin`);
   }
   return adminAuth;
 }
