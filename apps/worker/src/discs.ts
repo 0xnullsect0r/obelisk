@@ -71,13 +71,15 @@ export async function ejectDisc(id: string) { await hostd("POST", "/eject", { dr
 
 // --- ARM job DB (read-only) ------------------------------------------------------------------------------
 let armDb: DatabaseSync | null = null;
+// Only the columns we use: ARM's job table also holds 64-bit hashes that node:sqlite refuses to read as numbers.
+const JOB_COLS = "job_id, status, stage, title, title_manual, year, logfile, errors, video_type, hasnicetitle, disctype, label";
 function arm(): DatabaseSync | null {
   const file = path.join(APPDATA, "arm/home/db/arm.db");
   if (!armDb && fs.existsSync(file)) armDb = new DatabaseSync(file, { readOnly: true });
   return armDb;
 }
 function armJob(jobId?: number | null): Record<string, any> | undefined {
-  try { return jobId ? arm()?.prepare("SELECT * FROM job WHERE job_id = ?").get(jobId) as Record<string, any> | undefined : undefined; } catch { return undefined; }
+  try { return jobId ? arm()?.prepare(`SELECT ${JOB_COLS} FROM job WHERE job_id = ?`).get(jobId) as Record<string, any> | undefined : undefined; } catch { return undefined; }
 }
 function armTitle(jobId?: number | null): string | undefined {
   const j = armJob(jobId);
@@ -85,7 +87,7 @@ function armTitle(jobId?: number | null): string | undefined {
 }
 export function armLogTail(id: string, lines = 200): string[] {
   const d = drives().find((x) => x.id === id);
-  const j = armJob(d?.armJobId) ?? (() => { try { return arm()?.prepare("SELECT * FROM job ORDER BY job_id DESC LIMIT 1").get() as Record<string, any>; } catch { return undefined; } })();
+  const j = armJob(d?.armJobId) ?? (() => { try { return arm()?.prepare(`SELECT ${JOB_COLS} FROM job ORDER BY job_id DESC LIMIT 1`).get() as Record<string, any>; } catch { return undefined; } })();
   if (!j?.logfile) return [];
   const text = (() => { try { return fs.readFileSync(path.join(APPDATA, "arm/home/logs", path.basename(j.logfile)), "utf8"); } catch { return ""; } })();
   return text.split("\n").slice(-lines);
@@ -98,7 +100,7 @@ export async function pollArm() {
   for (const d of drives()) {
     if (d.state !== "ripping" && d.state !== "transcoding") continue;
     let j: Record<string, any> | undefined;
-    try { j = (d.armJobId ? armJob(d.armJobId) : db.prepare("SELECT * FROM job WHERE job_id > ? ORDER BY job_id ASC LIMIT 1").get(getSetting<number>(`discs.baseline.${d.id}`, 0))) as Record<string, any> | undefined; } catch { j = undefined; }
+    try { j = (d.armJobId ? armJob(d.armJobId) : db.prepare(`SELECT ${JOB_COLS} FROM job WHERE job_id > ? ORDER BY job_id ASC LIMIT 1`).get(getSetting<number>(`discs.baseline.${d.id}`, 0))) as Record<string, any> | undefined; } catch { j = undefined; }
     if (!j) continue;
     const status = String(j.status ?? "").toLowerCase();
     const state = /success|complete/.test(status) ? "done" : /fail|error/.test(status) ? "error" : /transcod/.test(status) ? "transcoding" : "ripping";
