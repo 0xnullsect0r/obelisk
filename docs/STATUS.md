@@ -1,4 +1,4 @@
-# Obelisk status (2026-12-15, v0.1.0)
+# Obelisk status (2026-12-27, live v0.1.13)
 
 Milestones from PLAN.md §16, what was verified, and what is still open.
 
@@ -30,5 +30,7 @@ Milestones from PLAN.md §16, what was verified, and what is still open.
 - 2026-12-17: phone Settings = the website's settings (v0.1.13 web, app 0.2.1/201). Settings → Server is the web settings pages in a WebView (UA mark `ObeliskAndroid/` hides the site header), signed in with the owner passkey (assetlinks.json `get_login_creds`, Google's checker says linked; login also accepts the app's `android:apk-key-hash` origins for the Play and upload keys). Settings → This phone keeps Set up watch, downloads, notifications, unpair. Verified on the obelisk-phone emulator: pairing via the app, all seven sections render and navigate in-app, confirm dialog, Back, cookie survives restart, renderer crash → Retry, Set up watch message. Not verified: passkey sign-in inside the WebView (emulator WebView 124 lacks WebAuthn; the app shows a "use the browser" banner there).
 - 2026-12-17: DVD rip verified end to end without a physical disc: a public-domain DVD ISO in a virtual drive went udev → worker → ARM (MakeMKV + HandBrake, ~80 min) → unidentified → Review → named "Night of the Living Dead (1968)" → library; Jellyfin matched it (95 min, h264 + AAC/AC3) and it decodes. This run found a third bug: hostd started ARM as root, so rips were root-owned and naming them failed (EACCES); ARM now runs as the arm user as its own udev rule does (740b2f8). ARM is back on the SuperDrive and the ISO is detached from the VM.
 - 2026-12-17 (M11, PLAN §19): Wear OS music player built (apps/android/wear; see docs/wear.md) and in the closed test: watch build 0.2.1 (100000201) on the Play track "Wear alpha" next to phone 0.2.1 (201) on Alpha, Wear OS opted in with watch screenshots, review passed and both tracks active. Closed testing only; no production application.
+
+- 2026-12-27 (archive-audit restore, watcher): live v0.1.13 = latest release, CI green, all 14 containers up (6 with healthchecks healthy), last nightly/weekly backup and SnapRAID sync/scrub succeeded, `/data` 1% used. A 30-minute watcher re-checks this and the disc-ripper log for the real-disc test.
 
 Deferred until Ari is home: the physical SuperDrive runs (`deploy/tools/disc-test.sh cd`, then `dvd`). Nothing else needs Ari. Stretch goals not built: Cast, the internal SATA DVD drive.
