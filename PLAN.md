@@ -203,7 +203,7 @@ Work happens in `~/aricummings.com` (repo `0xnullsect0r/aricummings.com`), follo
 
 ## 15. Rollback
 - NPM: delete the obelisk proxy host(s) or restore the tarball. Existing hosts are untouched.
-- Node: `qm stop 120 && qm destroy 120`, remove the USB mapping. Host changes are limited to: moving sdf ISOs/templates to sda (and re-pointing VM 610's ISO drives), removing the `sdf` storage entry, wiping sde/sdg/sdf/sdd/sdc, and destroying VM 117 (backed up). The disk wipes are the irreversible part, which is why §16 Q1 asks first.
+- Node: `qm stop 120 && qm destroy 120`, remove the USB mapping. Host changes are limited to: moving sdf ISOs/templates to sda (and re-pointing VM 610's ISO drives), removing the `sdf` storage entry, wiping sde/sdg/sdf/sdd/sdc, and destroying VM 117 (backed up). The disk wipes are the irreversible part (approved by Ari, §18).
 - aricummings.com: revert the tenant commit and redeploy.
 
 ## 16. Milestones & acceptance checks
